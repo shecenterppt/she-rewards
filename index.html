@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHE Activity Reward</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Prompt', 'sans-serif'] },
+                    colors: {
+                        primary: '#FF93A0', // สีชมพูพีช
+                        primaryDark: '#FF7A8A', // สีสำหรับเวลา Hover ปุ่ม
+                        secondary: '#10B981', // Emerald 500 (สีเขียว)
+                        dark: '#1E293B',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-is@18/umd/react-is.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Recharts -->
+    <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+    <script src="https://unpkg.com/recharts@2.1.9/umd/Recharts.js"></script>
+
+    <!-- SweetAlert2 -->
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <style>
+        body { background-color: #F8FAFC; background-image: radial-gradient(#E2E8F0 1px, transparent 1px); background-size: 20px 20px; font-family: 'Prompt', sans-serif; }
+        .glass-card { background: rgba(255, 255, 255, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.3); }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .animate-float { animation: float 3s ease-in-out infinite; }
+        @keyframes float { 0% { transform: translateY(0px); } 50% { transform: translateY(-10px); } 100% { transform: translateY(0px); } }
+        /* Custom Scrollbar for Modals */
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        /* SweetAlert Custom Font */
+        div:where(.swal2-container) { font-family: 'Prompt', sans-serif; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+        const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell, ResponsiveContainer } = window.Recharts;
+
+        // API Endpoint (URL ของ Google Apps Script)
+        const API_URL = "https://script.google.com/macros/s/AKfycbzwOlKhuQ830mAlO_p7JAlDDK1wC-nD9OFJZtIhzhOGSHS1MBQTzgJdTPxX9sC8QltT0A/exec";
+
+        // Icons Components
+        const Icon = ({ name, size=24, className="" }) => {
+            useEffect(() => { lucide.createIcons(); });
+            return <i data-lucide={name} width={size} height={size} className={className}></i>;
+        };
+
+        function App() {
+            const [view, setView] = useState('public'); 
+            const [user, setUser] = useState(null);
+
+            // เคลียร์ Mock Data ออกทั้งหมด เริ่มต้นด้วยค่าว่าง
+            const [activities, setActivities] = useState([]);
+            const [rewards, setRewards] = useState([]);
+            const [staffList, setStaffList] = useState([]);
+
+            // ================= COMPONENTS =================
+
+            // 1. หน้าแรก (Public)
+            const PublicView = () => {
+                const [empId, setEmpId] = useState('');
+                const [searchResult, setSearchResult] = useState(null);
+                const [isSearching, setIsSearching] = useState(false);
+
+                const handleSearch = (e) => {
+                    e.preventDefault();
+                    if(empId.length !== 7) {
+                        return Swal.fire({
+                            icon: 'warning',
+                            title: 'ข้อมูลไม่ถูกต้อง',
+                            text: 'กรุณากรอกรหัสพนักงานให้ครบ 7 หลัก',
+                            confirmButtonColor: '#FF93A0',
+                            confirmButtonText: 'ตกลง'
+                        });
+                    }
+                    
+                    setIsSearching(true);
+                    setTimeout(() => {
+                        const results = rewards.filter(r => r.empId === empId).map(r => {
+                            const act = activities.find(a => a.id === r.actId);
+                            return { ...r, actName: act?.name, img: act?.img };
+                        });
+                        setSearchResult(results);
+                        setIsSearching(false);
+                    }, 800);
+                };
+
+                return (
+                    <div className="min-h-screen flex flex-col items-center justify-center p-4 relative overflow-hidden">
+                        <div className="absolute top-[-10%] left-[-10%] w-96 h-96 bg-primary opacity-10 rounded-full blur-3xl"></div>
+                        <div className="absolute bottom-[-10%] right-[-10%] w-96 h-96 bg-secondary opacity-10 rounded-full blur-3xl"></div>
+
+                        <div className="w-full max-w-4xl text-center z-10">
+                            <div className="mb-8 animate-float">
+                                <div className="w-24 h-24 bg-white rounded-3xl shadow-xl flex items-center justify-center mx-auto mb-6 rotate-3">
+                                    <Icon name="award" size={48} className="text-primary" />
+                                </div>
+                                <h1 className="text-4xl md:text-6xl font-bold text-dark mb-4 tracking-tight">SHE Activity <span className="text-primary">Reward</span></h1>
+                                <p className="text-gray-500 text-lg">ตรวจสอบสถานะการรับของรางวัลจากกิจกรรมความปลอดภัย</p>
+                            </div>
+
+                            <form onSubmit={handleSearch} className="glass-card max-w-xl mx-auto p-4 rounded-full shadow-lg flex items-center mb-12">
+                                <Icon name="user" className="text-gray-400 ml-4 mr-2" />
+                                <input 
+                                    type="text" 
+                                    placeholder="กรอกรหัสพนักงาน 7 หลัก" 
+                                    maxLength="7"
+                                    value={empId}
+                                    onChange={(e) => setEmpId(e.target.value.replace(/\D/g, ''))}
+                                    className="flex-1 bg-transparent outline-none text-lg px-2 w-full"
+                                />
+                                <button type="submit" className="bg-primary hover:bg-primaryDark text-white px-8 py-3 rounded-full font-medium transition-all shadow-md flex items-center gap-2">
+                                    {isSearching ? <Icon name="loader-2" className="animate-spin" /> : <Icon name="search" size={20} />}
+                                    <span className="hidden sm:block">ค้นหา</span>
+                                </button>
+                            </form>
+
+                            {searchResult && (
+                                <div className="text-left animate-fade-in-up">
+                                    {searchResult.length > 0 ? (
+                                        <>
+                                            <h3 className="text-2xl font-bold text-dark mb-6 border-l-4 border-primary pl-4">รายการของรางวัลคุณ {searchResult[0].empName} ({searchResult.length})</h3>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                                {searchResult.map((item) => (
+                                                    <div key={item.id} className="glass-card rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all flex group">
+                                                        <div className="w-1/3 bg-gray-100 overflow-hidden relative">
+                                                            <img src={item.img} alt={item.rewardName} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"/>
+                                                            {item.status === 'RECEIVED' && (
+                                                                <div className="absolute inset-0 bg-secondary/80 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                                                                    <Icon name="check-circle" className="text-white" size={40} />
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                        <div className="w-2/3 p-5 flex flex-col justify-between">
+                                                            <div>
+                                                                <div className="text-sm text-primary font-medium mb-1">{item.actName}</div>
+                                                                <div className="text-xl font-bold text-dark mb-2">{item.rewardName}</div>
+                                                            </div>
+                                                            
+                                                            {item.status === 'RECEIVED' ? (
+                                                                <div className="bg-emerald-50 rounded-xl p-3 border border-emerald-100">
+                                                                    <div className="flex items-center gap-2 text-emerald-600 font-medium mb-1">
+                                                                        <Icon name="check-circle-2" size={18} /> รับรางวัลแล้ว
+                                                                    </div>
+                                                                    <div className="text-sm text-gray-600 flex flex-col sm:flex-row justify-between">
+                                                                        <span>โดย: {item.receivedBy}</span>
+                                                                        <span>{item.receiveDate}</span>
+                                                                    </div>
+                                                                </div>
+                                                            ) : (
+                                                                <div className="bg-amber-50 rounded-xl p-3 border border-amber-100 flex items-center gap-2 text-amber-600 font-medium">
+                                                                    <Icon name="clock" size={18} /> ยังไม่ได้รับรางวัล
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <div className="text-center text-gray-500 py-8 bg-white/50 rounded-3xl border border-gray-200">
+                                            <Icon name="info" size={48} className="mx-auto text-gray-400 mb-4" />
+                                            <p className="text-xl">ไม่พบข้อมูลการได้รับรางวัลของรหัสพนักงานนี้</p>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <button 
+                            onClick={() => setView('login')}
+                            className="fixed bottom-6 right-6 w-14 h-14 bg-white rounded-full shadow-2xl flex items-center justify-center text-primary hover:text-white hover:bg-primary transition-all hover:scale-110 z-50 group border border-gray-100"
+                            title="สำหรับทีมงาน"
+                        >
+                            <div className="absolute w-full h-full bg-primary/20 rounded-full animate-ping opacity-0 group-hover:opacity-100"></div>
+                            <Icon name="gift" size={24} className="relative z-10" />
+                        </button>
+                    </div>
+                );
+            };
+
+            // 2. หน้า Login ทีมงาน
+            const LoginView = () => (
+                <div className="min-h-screen flex items-center justify-center p-4">
+                    <div className="bg-white w-full max-w-md p-10 rounded-[32px] shadow-2xl relative">
+                        <button onClick={() => setView('public')} className="absolute top-6 right-6 text-gray-400 hover:text-dark">
+                            <Icon name="x" />
+                        </button>
+                        <div className="w-16 h-16 bg-primary/10 text-primary rounded-2xl flex items-center justify-center mx-auto mb-6">
+                            <Icon name="lock" size={32} strokeWidth={2}/>
+                        </div>
+                        <h2 className="text-[32px] font-bold text-center mb-2">Team Login</h2>
+                        <p className="text-center text-gray-500 mb-10 text-sm">เข้าสู่ระบบการจัดการ SHE Reward</p>
+                        
+                        <form onSubmit={(e) => {
+                            e.preventDefault();
+                            const u = e.target.username.value;
+                            const p = e.target.password.value;
+                            
+                            let foundUser = staffList.find(s => s.username === u && s.password === p);
+
+                            // Fallback สำหรับ Default Admin ในกรณีที่ยังไม่มีข้อมูลในระบบ
+                            if (!foundUser && u === 'admin' && p === 'admin123') {
+                                foundUser = { id: 'admin', username: 'admin', password: 'admin123', name: 'Super Admin', nickname: 'แอดมิน', role: 'Admin', timestamp: Date.now() };
+                            }
+
+                            if(foundUser) {
+                                setUser(foundUser);
+                                setView('admin_dash');
+                            } else {
+                                Swal.fire({
+                                    icon: 'error',
+                                    title: 'เข้าสู่ระบบล้มเหลว',
+                                    text: 'Username หรือ Password ไม่ถูกต้อง',
+                                    confirmButtonColor: '#FF93A0',
+                                    confirmButtonText: 'ลองอีกครั้ง'
+                                });
+                            }
+                        }} className="space-y-6">
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">Username</label>
+                                <div className="relative">
+                                    <Icon name="user" size={18} className="absolute left-4 top-3.5 text-gray-400" />
+                                    <input type="text" name="username" placeholder="admin" className="w-full pl-11 pr-4 py-3 rounded-2xl border border-gray-200 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all text-sm" />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-semibold text-gray-700 mb-2">Password</label>
+                                <div className="relative">
+                                    <Icon name="key" size={18} className="absolute left-4 top-3.5 text-gray-400" />
+                                    <input type="password" name="password" placeholder="••••••••" className="w-full pl-11 pr-4 py-3 rounded-2xl border border-gray-200 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all text-sm" />
+                                </div>
+                            </div>
+                            <div className="pt-2">
+                                <button type="submit" className="w-full bg-[#1e293b] text-white py-3.5 rounded-2xl font-bold hover:bg-black transition-colors shadow-lg shadow-slate-200">
+                                    เข้าสู่ระบบ
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+
+            // 3. Admin Layout Wrapper
+            const AdminLayout = ({ children, title }) => {
+                const handleLogout = () => {
+                    Swal.fire({
+                        title: 'ออกจากระบบ',
+                        text: "คุณต้องการออกจากระบบใช่หรือไม่?",
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#FF93A0',
+                        cancelButtonColor: '#cbd5e1',
+                        confirmButtonText: 'ยืนยัน',
+                        cancelButtonText: 'ยกเลิก'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            setUser(null); 
+                            setView('public');
+                        }
+                    });
+                };
+
+                return (
+                    <div className="flex h-screen bg-gray-50 overflow-hidden text-gray-800">
+                        <aside className="w-64 bg-white border-r border-gray-200 flex flex-col hidden md:flex">
+                            <div className="p-6 border-b border-gray-100 flex items-center gap-3">
+                                <div className="bg-primary text-white p-2 rounded-lg"><Icon name="shield-check" size={20} /></div>
+                                <span className="font-bold text-lg text-dark">SHE Team</span>
+                            </div>
+                            <nav className="flex-1 p-4 space-y-2">
+                                {[
+                                    { id: 'admin_dash', icon: 'layout-dashboard', label: 'Dashboard' },
+                                    { id: 'admin_rewards', icon: 'gift', label: 'รับรางวัล' },
+                                    { id: 'admin_activities', icon: 'calendar-plus', label: 'จัดการกิจกรรม' },
+                                    { id: 'admin_staff', icon: 'users', label: 'เจ้าหน้าที่ระบบ' }
+                                ].map(item => (
+                                    <button 
+                                        key={item.id}
+                                        onClick={() => setView(item.id)}
+                                        className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${view === item.id ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-50 hover:text-primary'}`}
+                                    >
+                                        <Icon name={item.icon} size={20} />
+                                        <span className="font-medium">{item.label}</span>
+                                    </button>
+                                ))}
+                            </nav>
+                            <div className="p-4 border-t border-gray-100">
+                                <button onClick={handleLogout} className="w-full flex items-center gap-3 px-4 py-3 text-red-500 hover:bg-red-50 rounded-xl transition-all">
+                                    <Icon name="log-out" size={20} /> <span className="font-medium">ออกจากระบบ</span>
+                                </button>
+                            </div>
+                        </aside>
+
+                        <main className="flex-1 flex flex-col h-screen overflow-hidden">
+                            <header className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 z-10">
+                                <div className="flex items-center gap-4">
+                                    <button className="md:hidden text-gray-500 hover:text-primary"><Icon name="menu" /></button>
+                                    <h2 className="text-xl font-bold text-dark">{title}</h2>
+                                </div>
+                                <div className="flex items-center gap-4">
+                                    <div className="flex items-center gap-2">
+                                        <div className="w-8 h-8 bg-primary/10 rounded-full flex items-center justify-center text-primary font-bold">
+                                            {user?.username?.[0].toUpperCase() || 'A'}
+                                        </div>
+                                        <div className="flex flex-col">
+                                            <span className="text-sm font-bold text-dark hidden sm:block leading-tight">{user?.name || 'Admin User'}</span>
+                                            <span className="text-xs text-primary hidden sm:block leading-tight">{user?.role || 'Admin'}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </header>
+                            <div className="flex-1 overflow-y-auto p-6 scroll-smooth bg-gray-50">
+                                {children}
+                            </div>
+                        </main>
+                    </div>
+                );
+            };
+
+            // 4. Dashboard View
+            const DashboardView = () => {
+                const totalCount = rewards.length;
+                const claimedCount = rewards.filter(r => r.status === 'RECEIVED').length;
+                const pendingCount = totalCount - claimedCount;
+                const activityCount = activities.length;
+
+                const barData = activities.map(act => {
+                    const actRewards = rewards.filter(r => r.actId === act.id);
+                    return {
+                        name: act.name.length > 15 ? act.name.substring(0, 15) + '...' : act.name,
+                        total: actRewards.length,
+                        claimed: actRewards.filter(r => r.status === 'RECEIVED').length
+                    };
+                });
+
+                const pieData = [
+                    { name: 'รับแล้ว', value: claimedCount, color: '#10B981' },
+                    { name: 'ยังไม่รับ', value: pendingCount, color: '#F59E0B' }
+                ];
+
+                const recentClaims = [...rewards].filter(r => r.status === 'RECEIVED').sort((a,b) => a.id < b.id ? 1 : -1).slice(0, 5);
+
+                return (
+                    <AdminLayout title="Dashboard">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6 mb-8">
+                            {[
+                                { title: 'รางวัลทั้งหมด (สิทธิ์)', value: totalCount, icon: 'gift', color: 'bg-blue-500' },
+                                { title: 'รับไปแล้ว', value: claimedCount, icon: 'check-circle', color: 'bg-emerald-500' },
+                                { title: 'รอการรับ', value: pendingCount, icon: 'clock', color: 'bg-amber-500' },
+                                { title: 'กิจกรรมทั้งหมด', value: activityCount, icon: 'activity', color: 'bg-purple-500' },
+                            ].map((card, i) => (
+                                <div key={i} className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
+                                    <div className={`${card.color} text-white p-4 rounded-xl shadow-inner`}><Icon name={card.icon} size={24} /></div>
+                                    <div>
+                                        <div className="text-gray-500 text-sm font-medium">{card.title}</div>
+                                        <div className="text-2xl font-bold text-dark">{card.value}</div>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
+                            <div className="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                                <h3 className="text-lg font-bold mb-6">ความคืบหน้าการรับรางวัลรายกิจกรรม</h3>
+                                <div className="h-72">
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <BarChart data={barData}>
+                                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB"/>
+                                            <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fontSize: 12}} />
+                                            <YAxis axisLine={false} tickLine={false} />
+                                            <Tooltip cursor={{fill: '#F3F4F6'}} />
+                                            <Legend />
+                                            <Bar dataKey="total" name="จำนวนสิทธิ์ทั้งหมด" fill="#9CA3AF" radius={[4, 4, 0, 0]} />
+                                            <Bar dataKey="claimed" name="ผู้ที่รับแล้ว" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                                        </BarChart>
+                                    </ResponsiveContainer>
+                                </div>
+                            </div>
+                            <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                                <h3 className="text-lg font-bold mb-6">สัดส่วนการแจกรางวัลภาพรวม</h3>
+                                <div className="h-64">
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <PieChart>
+                                            <Pie data={pieData} innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                                                {pieData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
+                                            </Pie>
+                                            <Tooltip />
+                                            <Legend verticalAlign="bottom" height={36}/>
+                                        </PieChart>
+                                    </ResponsiveContainer>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                            <div className="p-6 border-b border-gray-100 flex justify-between items-center">
+                                <h3 className="text-lg font-bold">รายการรับล่าสุด</h3>
+                                <button onClick={()=>setView('admin_rewards')} className="text-primary text-sm font-medium hover:underline">จัดการทั้งหมด</button>
+                            </div>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left">
+                                    <thead className="bg-gray-50 text-gray-500 text-sm">
+                                        <tr>
+                                            <th className="px-6 py-3 font-medium">รหัส พนง.</th>
+                                            <th className="px-6 py-3 font-medium">ชื่อ-สกุล</th>
+                                            <th className="px-6 py-3 font-medium">กิจกรรม</th>
+                                            <th className="px-6 py-3 font-medium">เวลาที่รับ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100 text-sm">
+                                        {recentClaims.map((r, i) => {
+                                            const act = activities.find(a => a.id === r.actId);
+                                            return (
+                                                <tr key={i} className="hover:bg-gray-50">
+                                                    <td className="px-6 py-4 font-medium text-dark">{r.empId}</td>
+                                                    <td className="px-6 py-4">{r.empName}</td>
+                                                    <td className="px-6 py-4">{act?.name}</td>
+                                                    <td className="px-6 py-4 text-gray-500">{r.receiveDate}</td>
+                                                </tr>
+                                            );
+                                        })}
+                                        {recentClaims.length === 0 && <tr><td colSpan="4" className="text-center py-4 text-gray-400">ยังไม่มีการรับรางวัล</td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </AdminLayout>
+                );
+            };
+
+            // 5. Rewards Management View
+            const RewardsView = () => {
+                const [searchTerm, setSearchTerm] = useState('');
+                const [filterAct, setFilterAct] = useState('ALL');
+                const [currentPage, setCurrentPage] = useState(1);
+                const itemsPerPage = 10;
+
+                const [selectedReward, setSelectedReward] = useState(null);
+                const [receiveType, setReceiveType] = useState('self');
+                const [proxyEmpId, setProxyEmpId] = useState('');
+                const [representativeName, setRepresentativeName] = useState('');
+                
+                // สำหรับ Upload CSV
+                const fileInputRef = useRef(null);
+
+                const filteredRewards = useMemo(() => {
+                    return rewards.filter(r => {
+                        const matchSearch = r.empId.includes(searchTerm) || r.empName.includes(searchTerm);
+                        const matchAct = filterAct === 'ALL' || r.actId === filterAct;
+                        return matchSearch && matchAct;
+                    });
+                }, [rewards, searchTerm, filterAct]);
+
+                const totalPages = Math.ceil(filteredRewards.length / itemsPerPage);
+                const currentData = filteredRewards.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+                const handleClaim = async (e) => {
+                    e.preventDefault();
+                    if(receiveType === 'other' && proxyEmpId.length !== 7) {
+                        return Swal.fire({
+                            icon: 'warning',
+                            title: 'ข้อมูลไม่ถูกต้อง',
+                            text: 'กรุณากรอกรหัสพนักงานผู้รับแทนให้ครบ 7 หลัก',
+                            confirmButtonColor: '#FF93A0'
+                        });
+                    }
+                    
+                    const now = new Date().toLocaleString('th-TH');
+                    const by = receiveType === 'self' ? 'รับด้วยตัวเอง' : `รับแทน (${proxyEmpId} ${representativeName})`;
+
+                    // แสดง Loading ระหว่างรอส่งข้อมูลไป Sheet
+                    Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+
+                    try {
+                        const response = await fetch(API_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({
+                                action: 'updateRewardStatus',
+                                rewardId: selectedReward.id,
+                                empId: selectedReward.empId,
+                                status: 'RECEIVED',
+                                receiverName: by
+                            })
+                        });
+                        const result = await response.json();
+
+                        if(result.status === 'success') {
+                            setRewards(prev => prev.map(r => 
+                                r.id === selectedReward.id ? { ...r, status: 'RECEIVED', receivedBy: by, receiveDate: now } : r
+                            ));
+                            
+                            Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'บันทึกการรับรางวัลลง Sheet เรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
+                            
+                            setSelectedReward(null);
+                            setProxyEmpId('');
+                            setRepresentativeName('');
+                        } else {
+                            Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: result.message, confirmButtonColor: '#FF93A0' });
+                        }
+                    } catch (err) {
+                        Swal.fire({ icon: 'error', title: 'ข้อผิดพลาด', text: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้: ' + err.message, confirmButtonColor: '#FF93A0' });
+                    }
+                };
+
+                const handleReset = (id) => {
+                    Swal.fire({
+                        title: 'ยืนยันการรีเซต',
+                        text: 'ต้องการรีเซตสถานะเป็น "รอดำเนินการ" ใช่หรือไม่?',
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#FF93A0',
+                        cancelButtonColor: '#cbd5e1',
+                        confirmButtonText: 'ยืนยัน',
+                        cancelButtonText: 'ยกเลิก'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            setRewards(prev => prev.map(r => 
+                                r.id === id ? { ...r, status: 'PENDING', receivedBy: '-', receiveDate: '-' } : r
+                            ));
+                            Swal.fire({ icon: 'success', title: 'รีเซตสำเร็จ', showConfirmButton: false, timer: 1500 });
+                        }
+                    });
+                };
+
+                // ฟังก์ชันสำหรับลบรายชื่อรายการเดียว
+                const handleDeleteReward = (id) => {
+                    Swal.fire({
+                        title: 'ยืนยันการลบ',
+                        text: "ต้องการลบรายชื่อนี้ใช่หรือไม่?",
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ef4444',
+                        cancelButtonColor: '#cbd5e1',
+                        confirmButtonText: 'ลบข้อมูล',
+                        cancelButtonText: 'ยกเลิก'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            setRewards(prev => prev.filter(r => r.id !== id));
+                            Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                        }
+                    });
+                };
+
+                // ฟังก์ชันสำหรับ Admin ลบรายชื่อทั้งหมด (ตาม Filter)
+                const handleBulkDelete = () => {
+                    const isAll = filterAct === 'ALL';
+                    const targetName = isAll ? 'ข้อมูลการรับรางวัลทั้งหมด' : `รายชื่อของกิจกรรมนี้`;
+
+                    Swal.fire({
+                        title: `ยืนยันการลบ${targetName}?`,
+                        text: "หากลบแล้วจะไม่สามารถกู้คืนได้!",
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ef4444',
+                        cancelButtonColor: '#cbd5e1',
+                        confirmButtonText: 'ลบข้อมูล',
+                        cancelButtonText: 'ยกเลิก'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            if (isAll) {
+                                setRewards([]);
+                            } else {
+                                setRewards(prev => prev.filter(r => r.actId !== filterAct));
+                            }
+                            Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                            setCurrentPage(1);
+                        }
+                    });
+                };
+
+                const handleExportCSV = () => {
+                    const BOM = "\uFEFF";
+                    const header = "รหัสพนักงาน,ชื่อ-สกุล,รหัสกิจกรรม,ของรางวัล,สถานะ,ผู้รับ/รับแทน,วันที่รับ\n";
+                    const csv = rewards.map(r => `${r.empId},${r.empName},${r.actId},${r.rewardName},${r.status},${r.receivedBy},${r.receiveDate}`).join("\n");
+                    const blob = new Blob([BOM + header + csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.setAttribute("href", url);
+                    link.setAttribute("download", "she_rewards_list.csv");
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                };
+
+                const handleImportCSV = (e) => {
+                    const file = e.target.files[0];
+                    if(!file) return;
+                    
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        try {
+                            const text = event.target.result;
+                            const rows = text.split('\n').slice(1);
+                            
+                            const newRewardsData = rows.filter(r => r.trim()).map((row, index) => {
+                                const cols = row.split(',');
+                                return {
+                                    id: `R${Date.now().toString().slice(-6)}${index}`, // สุ่ม ID
+                                    empId: cols[0]?.trim() || '-',
+                                    empName: cols[1]?.trim() || '-',
+                                    actId: cols[2]?.trim() || '-',
+                                    rewardName: cols[3]?.trim() || '-',
+                                    status: cols[4]?.trim() === 'RECEIVED' ? 'RECEIVED' : 'PENDING',
+                                    receivedBy: cols[5]?.trim() || '-',
+                                    receiveDate: cols[6]?.trim() || '-'
+                                };
+                            });
+
+                            if(newRewardsData.length > 0) {
+                                setRewards([...rewards, ...newRewardsData]);
+                                Swal.fire({ icon: 'success', title: 'นำเข้าสำเร็จ', text: `นำเข้ารายชื่อผู้มีสิทธิ์รับรางวัล ${newRewardsData.length} รายการเรียบร้อยแล้ว`, confirmButtonColor: '#FF93A0' });
+                                setCurrentPage(1);
+                            }
+                        } catch(err) {
+                            Swal.fire({ icon: 'error', title: 'นำเข้าล้มเหลว', text: 'รูปแบบไฟล์ CSV ไม่ถูกต้อง', confirmButtonColor: '#FF93A0' });
+                        }
+                    };
+                    reader.readAsText(file);
+                    e.target.value = null; // รีเซต input
+                };
+
+                return (
+                    <AdminLayout title="จัดการการรับรางวัล">
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 h-full flex flex-col">
+                            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-4 w-full">
+                                <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+                                    <div className="relative w-full sm:w-80">
+                                        <Icon name="search" className="absolute left-3 top-2.5 text-gray-400" size={18} />
+                                        <input 
+                                            type="text" 
+                                            placeholder="ค้นหารหัส หรือ ชื่อพนักงาน..." 
+                                            value={searchTerm}
+                                            onChange={(e) => {setSearchTerm(e.target.value); setCurrentPage(1);}}
+                                            className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:border-primary outline-none" 
+                                        />
+                                    </div>
+                                    <select 
+                                        value={filterAct}
+                                        onChange={(e) => {setFilterAct(e.target.value); setCurrentPage(1);}}
+                                        className="w-full sm:w-auto border border-gray-200 rounded-lg px-4 py-2 text-sm bg-gray-50 outline-none focus:border-primary"
+                                    >
+                                        <option value="ALL">ดูทุกกิจกรรม</option>
+                                        {activities.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                    </select>
+                                </div>
+
+                                <div className="flex gap-2 flex-wrap w-full sm:w-auto justify-start lg:justify-end">
+                                    {/* ปุ่มลบข้อมูลทั้งหมด สำหรับ Admin เท่านั้น */}
+                                    {user?.role === 'Admin' && (
+                                        <button onClick={handleBulkDelete} className="border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors shadow-sm">
+                                            <Icon name="trash-2" size={18} /> ลบข้อมูล{filterAct !== 'ALL' ? 'กิจกรรมนี้' : 'ทั้งหมด'}
+                                        </button>
+                                    )}
+
+                                    <input 
+                                        type="file" 
+                                        accept=".csv" 
+                                        ref={fileInputRef} 
+                                        onChange={handleImportCSV} 
+                                        className="hidden" 
+                                    />
+                                    <button onClick={() => fileInputRef.current.click()} className="border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors shadow-sm">
+                                        <Icon name="upload" size={18} /> Import รายชื่อ
+                                    </button>
+                                    <button onClick={handleExportCSV} className="border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors shadow-sm">
+                                        <Icon name="download" size={18} /> Export CSV
+                                    </button>
+                                </div>
+                            </div>
+                            
+                            <div className="flex-1 border border-gray-200 rounded-xl overflow-x-auto relative min-h-[400px]">
+                                <table className="w-full text-left text-sm whitespace-nowrap">
+                                    <thead className="bg-gray-100 text-gray-600 sticky top-0 z-10">
+                                        <tr>
+                                            <th className="px-4 py-3">ID อ้างอิง</th>
+                                            <th className="px-4 py-3">รหัส/ชื่อ พนง.</th>
+                                            <th className="px-4 py-3">กิจกรรม/ของรางวัล</th>
+                                            <th className="px-4 py-3">สถานะ</th>
+                                            <th className="px-4 py-3">ข้อมูลการรับ</th>
+                                            <th className="px-4 py-3 text-center">จัดการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100">
+                                        {currentData.map((r) => {
+                                            const act = activities.find(a => a.id === r.actId);
+                                            return (
+                                                <tr key={r.id} className="hover:bg-gray-50">
+                                                    <td className="px-4 py-3 text-gray-500">{r.id}</td>
+                                                    <td className="px-4 py-3">
+                                                        <div className="font-bold text-dark">{r.empId}</div>
+                                                        <div className="text-gray-500 text-xs">{r.empName}</div>
+                                                    </td>
+                                                    <td className="px-4 py-3">
+                                                        <div className="font-medium text-primary">{act?.name}</div>
+                                                        <div className="text-gray-500 text-xs">{r.rewardName}</div>
+                                                    </td>
+                                                    <td className="px-4 py-3">
+                                                        {r.status === 'RECEIVED' 
+                                                            ? <span className="text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1"><Icon name="check" size={12}/> รับแล้ว</span> 
+                                                            : <span className="text-amber-700 bg-amber-100 px-3 py-1 rounded-full text-xs font-bold inline-flex items-center gap-1"><Icon name="clock" size={12}/> รอรับ</span>}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-xs text-gray-500">
+                                                        {r.status === 'RECEIVED' ? (
+                                                            <><div>{r.receivedBy}</div><div>{r.receiveDate}</div></>
+                                                        ) : '-'}
+                                                    </td>
+                                                    <td className="px-4 py-3 text-center">
+                                                        <div className="flex items-center justify-center gap-2">
+                                                            {r.status === 'PENDING' ? (
+                                                                <button onClick={() => setSelectedReward(r)} className="text-white bg-primary hover:bg-primaryDark px-3 py-1.5 rounded-lg text-xs font-medium transition-colors shadow-sm">
+                                                                    บันทึกรับของ
+                                                                </button>
+                                                            ) : (
+                                                                <button onClick={() => handleReset(r.id)} className="text-amber-500 hover:bg-amber-50 p-1.5 rounded-lg transition-colors" title="ยกเลิกการรับ">
+                                                                    <Icon name="rotate-ccw" size={16}/>
+                                                                </button>
+                                                            )}
+                                                            <button onClick={() => handleDeleteReward(r.id)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors" title="ลบข้อมูล">
+                                                                <Icon name="trash-2" size={16}/>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            );
+                                        })}
+                                        {currentData.length === 0 && <tr><td colSpan="6" className="text-center py-8 text-gray-500">ไม่พบข้อมูล</td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+                            
+                            <div className="flex flex-col sm:flex-row justify-between items-center mt-4 text-sm text-gray-500 gap-4">
+                                <span>แสดง {(currentPage - 1) * itemsPerPage + 1} - {Math.min(currentPage * itemsPerPage, filteredRewards.length)} จาก {filteredRewards.length} รายการ</span>
+                                <div className="flex gap-1">
+                                    <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="px-3 py-1 border rounded hover:bg-gray-50 disabled:opacity-50">ก่อนหน้า</button>
+                                    <span className="px-3 py-1 bg-primary/10 text-primary font-bold rounded">{currentPage} / {totalPages || 1}</span>
+                                    <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages || totalPages === 0} className="px-3 py-1 border rounded hover:bg-gray-50 disabled:opacity-50">ถัดไป</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Modal บันทึกรับของ */}
+                        {selectedReward && (
+                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                                <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in-up">
+                                    <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
+                                        <h3 className="font-bold text-xl text-dark">บันทึกการรับรางวัล</h3>
+                                        <button onClick={() => setSelectedReward(null)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                    </div>
+                                    <form onSubmit={handleClaim} className="p-6 space-y-5">
+                                        <div className="bg-primary/5 p-4 rounded-xl border border-primary/10 text-gray-700">
+                                            <div className="mb-1 text-sm">ผู้มีสิทธิ์: <span className="font-bold text-dark">{selectedReward.empId} {selectedReward.empName}</span></div>
+                                            <div className="text-sm">รางวัล: <span className="font-bold text-primary">{selectedReward.rewardName}</span></div>
+                                        </div>
+                                        
+                                        <div>
+                                            <label className="block text-sm font-bold mb-2 text-dark">รูปแบบการรับ</label>
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <button type="button" onClick={() => setReceiveType('self')} className={`py-3 px-4 rounded-xl border text-sm font-medium flex justify-center items-center gap-2 transition-colors ${receiveType === 'self' ? 'bg-primary text-white border-primary shadow-md' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'}`}>
+                                                    <Icon name="user" size={18}/> รับด้วยตัวเอง
+                                                </button>
+                                                <button type="button" onClick={() => setReceiveType('other')} className={`py-3 px-4 rounded-xl border text-sm font-medium flex justify-center items-center gap-2 transition-colors ${receiveType === 'other' ? 'bg-primary text-white border-primary shadow-md' : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'}`}>
+                                                    <Icon name="users" size={18}/> รับแทน
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {receiveType === 'other' && (
+                                            <div className="animate-fade-in-up space-y-4">
+                                                <div>
+                                                    <label className="block text-sm font-bold text-dark mb-1">รหัสพนักงานผู้รับแทน (7 หลัก)</label>
+                                                    <input required type="text" maxLength="7" value={proxyEmpId} onChange={e => setProxyEmpId(e.target.value.replace(/\D/g, ''))} placeholder="เช่น 1001234" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-bold text-dark mb-1">ชื่อผู้รับแทน / ความสัมพันธ์</label>
+                                                    <input required type="text" value={representativeName} onChange={e => setRepresentativeName(e.target.value)} placeholder="เช่น สมหมาย (หัวหน้างาน)" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        <button type="submit" className="w-full bg-secondary hover:bg-emerald-600 text-white font-bold py-3.5 rounded-xl mt-2 shadow-lg transition-colors">
+                                            ยืนยันการรับของ
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        )}
+                    </AdminLayout>
+                );
+            };
+
+            // 6. Activities Management View
+            const ActivitiesView = () => {
+                const [showAddModal, setShowAddModal] = useState(false);
+                const [showEditModal, setShowEditModal] = useState(false);
+                const [showViewModal, setShowViewModal] = useState(false);
+                const [selectedActivity, setSelectedActivity] = useState(null);
+                const [imageBase64, setImageBase64] = useState('');
+
+                // Check Role
+                const canManage = user?.role === 'Admin' || user?.role === 'SHE';
+
+                const handleFileChange = (e) => {
+                    const file = e.target.files[0];
+                    if (file) {
+                        const reader = new FileReader();
+                        reader.onloadend = () => { setImageBase64(reader.result); };
+                        reader.readAsDataURL(file);
+                    } else { setImageBase64(''); }
+                };
+
+                const handleAddActivity = async (e) => {
+                    e.preventDefault();
+                    const newAct = {
+                        id: `A${activities.length + 1}`,
+                        name: e.target.name.value,
+                        rewardName: e.target.rewardName.value,
+                        quantity: e.target.quantity.value,
+                        startDate: e.target.startDate.value,
+                        endDate: e.target.endDate.value,
+                        manager: e.target.manager.value,
+                        img: imageBase64 || 'https://images.unsplash.com/photo-1513201099705-a9746e1e201f?w=300&h=300&fit=crop'
+                    };
+
+                    Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+
+                    // เตรียมข้อมูลรูปภาพ
+                    let imgData = null;
+                    if(imageBase64) {
+                        try {
+                            const mimeType = imageBase64.split(';')[0].split(':')[1];
+                            const base64Str = imageBase64.split(',')[1];
+                            imgData = { base64: base64Str, mimeType: mimeType, filename: 'reward_image' };
+                        } catch(err) {}
+                    }
+
+                    try {
+                        const response = await fetch(API_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ action: 'addActivity', activityData: newAct, imageFile: imgData })
+                        });
+                        const result = await response.json();
+
+                        if(result.status === 'success') {
+                            setActivities([...activities, newAct]);
+                            setShowAddModal(false);
+                            setImageBase64('');
+                            Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'เพิ่มกิจกรรมใหม่และบันทึกลง Sheet แล้ว', timer: 1500, showConfirmButton: false });
+                        } else {
+                            Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: result.message, confirmButtonColor: '#FF93A0' });
+                        }
+                    } catch (err) {
+                        Swal.fire({ icon: 'error', title: 'ข้อผิดพลาด', text: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้: ' + err.message, confirmButtonColor: '#FF93A0' });
+                    }
+                };
+
+                const handleEditActivity = (e) => {
+                    e.preventDefault();
+                    const updatedAct = {
+                        ...selectedActivity,
+                        name: e.target.name.value,
+                        rewardName: e.target.rewardName.value,
+                        quantity: e.target.quantity.value,
+                        startDate: e.target.startDate.value,
+                        endDate: e.target.endDate.value,
+                        manager: e.target.manager.value,
+                        img: imageBase64 || selectedActivity.img
+                    };
+                    setActivities(activities.map(a => a.id === selectedActivity.id ? updatedAct : a));
+                    setShowEditModal(false);
+                    setImageBase64('');
+                    setSelectedActivity(null);
+                    Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'แก้ไขข้อมูลกิจกรรมเรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
+                };
+
+                const handleDeleteActivity = (id) => {
+                    Swal.fire({
+                        title: 'ยืนยันการลบกิจกรรม',
+                        text: "หากลบแล้วจะไม่สามารถกู้คืนได้!",
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ef4444',
+                        cancelButtonColor: '#cbd5e1',
+                        confirmButtonText: 'ลบข้อมูล',
+                        cancelButtonText: 'ยกเลิก'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            setActivities(activities.filter(a => a.id !== id));
+                            Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                        }
+                    });
+                };
+
+                return (
+                    <AdminLayout title="จัดการกิจกรรมแคมเปญ">
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                            <div className="flex justify-between items-center mb-6">
+                                <h3 className="text-lg font-bold">แคมเปญกิจกรรมทั้งหมด</h3>
+                                {canManage && (
+                                    <button onClick={() => setShowAddModal(true)} className="bg-primary hover:bg-primaryDark text-white px-4 py-2 rounded-xl font-medium flex items-center gap-2 text-sm shadow-sm transition-colors">
+                                        <Icon name="plus" size={18} /> เพิ่มกิจกรรมใหม่
+                                    </button>
+                                )}
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                {activities.map(act => {
+                                    const actRewards = rewards.filter(r => r.actId === act.id);
+                                    const claimed = actRewards.filter(r => r.status === 'RECEIVED').length;
+                                    const total = act.quantity || actRewards.length;
+                                    const percent = total > 0 ? Math.round((claimed/total)*100) : 0;
+
+                                    return (
+                                        <div key={act.id} className="border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white">
+                                            <div className="h-40 bg-gray-200 relative group">
+                                                <img src={act.img} className="w-full h-full object-cover" alt={act.name}/>
+                                                <div className="absolute top-2 right-2 bg-white/90 backdrop-blur px-2.5 py-1 rounded-md text-xs font-bold text-dark shadow-sm">{act.startDate}</div>
+                                            </div>
+                                            <div className="p-5 flex-1 flex flex-col">
+                                                <h4 className="font-bold text-lg mb-1 text-dark line-clamp-1">{act.name}</h4>
+                                                <p className="text-sm text-gray-500 mb-4 line-clamp-1">ของรางวัล: <span className="font-medium text-dark">{act.rewardName || '-'}</span></p>
+                                                
+                                                <div className="space-y-2 mt-auto">
+                                                    <div className="flex justify-between text-sm">
+                                                        <span className="text-gray-500">แจกไปแล้ว</span>
+                                                        <span className="font-bold text-primary">{claimed} / {total || 'ไม่จำกัด'} สิทธิ์</span>
+                                                    </div>
+                                                    <div className="w-full bg-gray-100 rounded-full h-1.5">
+                                                        <div className="bg-primary h-1.5 rounded-full" style={{width: `${percent > 100 ? 100 : percent}%`}}></div>
+                                                    </div>
+                                                </div>
+
+                                                {/* Action Buttons for Admin & SHE */}
+                                                {canManage && (
+                                                    <div className="flex justify-end gap-2 mt-5 pt-4 border-t border-gray-100">
+                                                        <button onClick={() => { setSelectedActivity(act); setShowViewModal(true); }} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors" title="ดูรายละเอียด">
+                                                            <Icon name="eye" size={18}/>
+                                                        </button>
+                                                        <button onClick={() => { setSelectedActivity(act); setShowEditModal(true); }} className="text-amber-500 hover:bg-amber-50 p-1.5 rounded-lg transition-colors" title="แก้ไข">
+                                                            <Icon name="edit" size={18}/>
+                                                        </button>
+                                                        <button onClick={() => handleDeleteActivity(act.id)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors" title="ลบกิจกรรม">
+                                                            <Icon name="trash-2" size={18}/>
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        </div>
+
+                        {/* Modal Add Activity */}
+                        {showAddModal && (
+                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                                <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-fade-in-up">
+                                    <div className="bg-white p-5 border-b border-gray-100 flex justify-between items-center">
+                                        <h3 className="font-bold text-xl text-dark">เพิ่มกิจกรรมใหม่</h3>
+                                        <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                    </div>
+                                    <form onSubmit={handleAddActivity} className="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ชื่อกิจกรรม</label>
+                                            <input required name="name" type="text" placeholder="เช่น Safety Month 2026" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ของรางวัล</label>
+                                            <input required name="rewardName" type="text" placeholder="เช่น กระบอกน้ำ YETI" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">แนบรูปของรางวัล</label>
+                                            <input required type="file" accept="image/*" onChange={handleFileChange} className="w-full px-4 py-2 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">จำนวนรางวัล <span className="text-xs text-gray-400 font-normal">(เว้นว่างกรณีที่ไม่ต้องการระบุจำนวน)</span></label>
+                                            <input name="quantity" type="number" min="1" placeholder="จำนวนชิ้น" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-sm font-bold mb-1 text-dark">วันที่เริ่มกิจกรรม</label>
+                                                <input required name="startDate" type="date" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm text-gray-700" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold mb-1 text-dark">วันที่สิ้นสุดกิจกรรม</label>
+                                                <input required name="endDate" type="date" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm text-gray-700" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ผู้ดูแลกิจกรรม</label>
+                                            <input required name="manager" type="text" placeholder="ชื่อ หรือ แผนกที่ดูแล" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div className="pt-4 border-t border-gray-100 mt-2">
+                                            <button type="submit" className="w-full bg-primary hover:bg-primaryDark text-white font-bold py-3.5 rounded-2xl shadow-md transition-colors">
+                                                บันทึกกิจกรรม
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Modal Edit Activity */}
+                        {showEditModal && selectedActivity && (
+                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                                <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-fade-in-up">
+                                    <div className="bg-white p-5 border-b border-gray-100 flex justify-between items-center">
+                                        <h3 className="font-bold text-xl text-dark">แก้ไขกิจกรรม</h3>
+                                        <button onClick={() => {setShowEditModal(false); setSelectedActivity(null); setImageBase64('');}} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                    </div>
+                                    <form onSubmit={handleEditActivity} className="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1">
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ชื่อกิจกรรม</label>
+                                            <input required name="name" defaultValue={selectedActivity.name} type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ของรางวัล</label>
+                                            <input required name="rewardName" defaultValue={selectedActivity.rewardName} type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">แนบรูปของรางวัล <span className="text-xs text-gray-400 font-normal">(เลือกใหม่หากต้องการเปลี่ยนรูป)</span></label>
+                                            <input type="file" accept="image/*" onChange={handleFileChange} className="w-full px-4 py-2 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-semibold file:bg-primary/10 file:text-primary hover:file:bg-primary/20" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">จำนวนรางวัล</label>
+                                            <input name="quantity" type="number" min="1" defaultValue={selectedActivity.quantity} className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <div>
+                                                <label className="block text-sm font-bold mb-1 text-dark">วันที่เริ่มกิจกรรม</label>
+                                                <input required name="startDate" type="date" defaultValue={selectedActivity.startDate} className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm text-gray-700" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold mb-1 text-dark">วันที่สิ้นสุดกิจกรรม</label>
+                                                <input required name="endDate" type="date" defaultValue={selectedActivity.endDate} className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm text-gray-700" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ผู้ดูแลกิจกรรม</label>
+                                            <input required name="manager" type="text" defaultValue={selectedActivity.manager} className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm" />
+                                        </div>
+                                        <div className="pt-4 border-t border-gray-100 mt-2">
+                                            <button type="submit" className="w-full bg-primary hover:bg-primaryDark text-white font-bold py-3.5 rounded-2xl shadow-md transition-colors">
+                                                บันทึกการแก้ไข
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Modal View Activity */}
+                        {showViewModal && selectedActivity && (
+                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                                <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden animate-fade-in-up">
+                                    <div className="h-40 bg-gray-100 relative">
+                                        <img src={selectedActivity.img} className="w-full h-full object-cover" alt={selectedActivity.name} />
+                                        <button onClick={() => {setShowViewModal(false); setSelectedActivity(null);}} className="absolute top-4 right-4 bg-black/50 text-white rounded-full p-1.5 hover:bg-black/70 transition-colors">
+                                            <Icon name="x" size={18}/>
+                                        </button>
+                                    </div>
+                                    <div className="p-6 space-y-4">
+                                        <div>
+                                            <h3 className="font-bold text-xl text-dark mb-1">{selectedActivity.name}</h3>
+                                            <span className="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-md font-bold">ID: {selectedActivity.id}</span>
+                                        </div>
+                                        
+                                        <div className="space-y-3 text-sm">
+                                            <div className="flex justify-between border-b border-gray-50 pb-2">
+                                                <span className="text-gray-500 font-medium">ของรางวัล</span>
+                                                <span className="font-bold text-primary">{selectedActivity.rewardName || '-'}</span>
+                                            </div>
+                                            <div className="flex justify-between border-b border-gray-50 pb-2">
+                                                <span className="text-gray-500 font-medium">จำนวนสิทธิ์ทั้งหมด</span>
+                                                <span className="font-bold text-dark">{selectedActivity.quantity || 'ไม่ระบุจำกัด'}</span>
+                                            </div>
+                                            <div className="flex justify-between border-b border-gray-50 pb-2">
+                                                <span className="text-gray-500 font-medium">ระยะเวลากิจกรรม</span>
+                                                <span className="font-bold text-dark">{selectedActivity.startDate} ถึง {selectedActivity.endDate}</span>
+                                            </div>
+                                            <div className="flex justify-between pb-2">
+                                                <span className="text-gray-500 font-medium">ผู้รับผิดชอบ</span>
+                                                <span className="font-bold text-dark">{selectedActivity.manager}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                    </AdminLayout>
+                );
+            };
+
+            // 7. Staff Management View
+            const StaffView = () => {
+                const [showAddModal, setShowAddModal] = useState(false);
+                const [showEditModal, setShowEditModal] = useState(false);
+                const [showViewModal, setShowViewModal] = useState(false);
+                const [selectedStaff, setSelectedStaff] = useState(null);
+
+                const [currentPage, setCurrentPage] = useState(1);
+                const itemsPerPage = 20;
+                
+                const fileInputRef = useRef(null);
+
+                const sortedStaff = useMemo(() => {
+                    return [...staffList].sort((a, b) => b.timestamp - a.timestamp);
+                }, [staffList]);
+
+                const totalPages = Math.ceil(sortedStaff.length / itemsPerPage);
+                const currentData = sortedStaff.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
+
+                const handleAddStaff = async (e) => {
+                    e.preventDefault();
+                    const newStaff = {
+                        id: e.target.empId.value,
+                        username: e.target.empId.value,
+                        password: e.target.password.value,
+                        name: e.target.name.value,
+                        nickname: e.target.nickname.value,
+                        role: e.target.role.value,
+                        timestamp: Date.now()
+                    };
+                    
+                    if(staffList.find(s => s.id === newStaff.id)) {
+                        return Swal.fire({ icon: 'error', title: 'ข้อมูลซ้ำ', text: 'รหัสพนักงานนี้มีในระบบแล้ว!', confirmButtonColor: '#FF93A0' });
+                    }
+
+                    Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+
+                    try {
+                        const response = await fetch(API_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify({ action: 'addStaff', staffData: newStaff })
+                        });
+                        const result = await response.json();
+
+                        if(result.status === 'success') {
+                            setStaffList([...staffList, newStaff]);
+                            setShowAddModal(false);
+                            setCurrentPage(1);
+                            Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'เพิ่มเจ้าหน้าที่และบันทึกลง Sheet เรียบร้อย', timer: 1500, showConfirmButton: false });
+                        } else {
+                            Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: result.message, confirmButtonColor: '#FF93A0' });
+                        }
+                    } catch (err) {
+                        Swal.fire({ icon: 'error', title: 'ข้อผิดพลาด', text: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้: ' + err.message, confirmButtonColor: '#FF93A0' });
+                    }
+                };
+
+                const handleEditStaff = (e) => {
+                    e.preventDefault();
+                    setStaffList(staffList.map(s => s.id === selectedStaff.id ? {
+                        ...s,
+                        password: e.target.password.value,
+                        name: e.target.name.value,
+                        nickname: e.target.nickname.value,
+                        role: e.target.role.value
+                    } : s));
+                    setShowEditModal(false);
+                    setSelectedStaff(null);
+                    Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'แก้ไขข้อมูลเรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
+                };
+
+                const handleDelete = (id) => {
+                    if(id === 'admin') return Swal.fire({ icon: 'error', title: 'ปฏิเสธ', text: 'ไม่สามารถลบ Super Admin หลักได้', confirmButtonColor: '#FF93A0' });
+                    
+                    Swal.fire({
+                        title: 'ยืนยันการลบ',
+                        text: 'ต้องการลบเจ้าหน้าที่นี้ใช่หรือไม่?',
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonColor: '#ef4444',
+                        cancelButtonColor: '#cbd5e1',
+                        confirmButtonText: 'ลบข้อมูล',
+                        cancelButtonText: 'ยกเลิก'
+                    }).then((result) => {
+                        if (result.isConfirmed) {
+                            setStaffList(staffList.filter(s => s.id !== id));
+                            Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                        }
+                    });
+                };
+
+                const handleExportCSV = () => {
+                    const BOM = "\uFEFF";
+                    const header = "รหัสพนักงาน(Username),รหัสผ่าน,ชื่อ-สกุล,ชื่อเล่น,สิทธิ์การใช้งาน\n";
+                    const csv = staffList.map(s => `${s.id},${s.password},${s.name},${s.nickname},${s.role}`).join("\n");
+                    const blob = new Blob([BOM + header + csv], { type: 'text/csv;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const link = document.createElement("a");
+                    link.setAttribute("href", url);
+                    link.setAttribute("download", "she_staff_list.csv");
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                };
+
+                const handleImportCSV = (e) => {
+                    const file = e.target.files[0];
+                    if(!file) return;
+                    
+                    const reader = new FileReader();
+                    reader.onload = (event) => {
+                        try {
+                            const text = event.target.result;
+                            const rows = text.split('\n').slice(1);
+                            
+                            const newStaffData = rows.filter(r => r.trim()).map((row, index) => {
+                                const cols = row.split(',');
+                                return {
+                                    id: cols[0]?.trim() || `NEW${Date.now()}${index}`,
+                                    username: cols[0]?.trim() || `NEW${Date.now()}${index}`,
+                                    password: cols[1]?.trim() || '123456',
+                                    name: cols[2]?.trim() || '-',
+                                    nickname: cols[3]?.trim() || '-',
+                                    role: cols[4]?.trim() || 'SHE',
+                                    timestamp: Date.now() + index 
+                                };
+                            });
+
+                            if(newStaffData.length > 0) {
+                                const existingIds = new Set(staffList.map(s => s.id));
+                                const filteredNewStaff = newStaffData.filter(s => !existingIds.has(s.id));
+                                
+                                setStaffList([...staffList, ...filteredNewStaff]);
+                                Swal.fire({ icon: 'success', title: 'นำเข้าสำเร็จ', text: `นำเข้าข้อมูล ${filteredNewStaff.length} รายการเรียบร้อยแล้ว`, confirmButtonColor: '#FF93A0' });
+                                setCurrentPage(1);
+                            }
+                        } catch(err) {
+                            Swal.fire({ icon: 'error', title: 'นำเข้าล้มเหลว', text: 'รูปแบบไฟล์ CSV ไม่ถูกต้อง', confirmButtonColor: '#FF93A0' });
+                        }
+                    };
+                    reader.readAsText(file);
+                    e.target.value = null;
+                };
+
+                return (
+                    <AdminLayout title="จัดการเจ้าหน้าที่ระบบ">
+                        <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 flex flex-col h-full">
+                            <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
+                                <h3 className="text-lg font-bold">รายชื่อผู้มีสิทธิ์เข้าระบบ</h3>
+                                <div className="flex gap-2 flex-wrap">
+                                    <input 
+                                        type="file" 
+                                        accept=".csv" 
+                                        ref={fileInputRef} 
+                                        onChange={handleImportCSV} 
+                                        className="hidden" 
+                                    />
+                                    <button onClick={() => fileInputRef.current.click()} className="border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors">
+                                        <Icon name="upload" size={18} /> Import CSV
+                                    </button>
+                                    <button onClick={handleExportCSV} className="border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors">
+                                        <Icon name="download" size={18} /> Export CSV
+                                    </button>
+                                    <button onClick={() => setShowAddModal(true)} className="bg-dark hover:bg-black text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors">
+                                        <Icon name="user-plus" size={18} /> เพิ่มผู้ใช้
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div className="flex-1 border border-gray-200 rounded-xl overflow-x-auto relative min-h-[400px]">
+                                <table className="w-full text-left text-sm whitespace-nowrap">
+                                    <thead className="bg-gray-100 text-gray-600 sticky top-0 z-10">
+                                        <tr>
+                                            <th className="px-6 py-3">รหัสพนักงาน</th>
+                                            <th className="px-6 py-3">ชื่อ-สกุล</th>
+                                            <th className="px-6 py-3">ชื่อเล่น</th>
+                                            <th className="px-6 py-3">สิทธิ์การใช้งาน</th>
+                                            <th className="px-6 py-3 text-center">จัดการ</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100">
+                                        {currentData.map((s) => (
+                                            <tr key={s.id} className="hover:bg-gray-50">
+                                                <td className="px-6 py-4 font-bold text-dark">{s.id}</td>
+                                                <td className="px-6 py-4 text-gray-700">{s.name}</td>
+                                                <td className="px-6 py-4 text-gray-500">{s.nickname || '-'}</td>
+                                                <td className="px-6 py-4">
+                                                    <span className={`px-3 py-1 rounded-full text-xs font-bold 
+                                                        ${s.role === 'Admin' ? 'bg-primary/10 text-primary' : 
+                                                          s.role === 'SHE' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'}`}>
+                                                        {s.role}
+                                                    </span>
+                                                </td>
+                                                <td className="px-6 py-4 text-center space-x-1">
+                                                    <button onClick={() => {setSelectedStaff(s); setShowViewModal(true);}} className="text-gray-400 hover:text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors" title="ดูข้อมูล">
+                                                        <Icon name="eye" size={16}/>
+                                                    </button>
+                                                    <button onClick={() => {setSelectedStaff(s); setShowEditModal(true);}} className="text-gray-400 hover:text-amber-500 hover:bg-amber-50 p-2 rounded-lg transition-colors" title="แก้ไข">
+                                                        <Icon name="edit" size={16}/>
+                                                    </button>
+                                                    <button onClick={() => handleDelete(s.id)} className="text-gray-400 hover:text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors" title="ลบผู้ใช้งาน">
+                                                        <Icon name="trash-2" size={16}/>
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                        {currentData.length === 0 && <tr><td colSpan="5" className="text-center py-8 text-gray-500">ไม่พบข้อมูล</td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div className="flex justify-between items-center mt-4 text-sm text-gray-500">
+                                <span>แสดง {(currentPage - 1) * itemsPerPage + 1} - {Math.min(currentPage * itemsPerPage, sortedStaff.length)} จาก {sortedStaff.length} รายการ</span>
+                                <div className="flex gap-1">
+                                    <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1} className="px-3 py-1 border rounded hover:bg-gray-50 disabled:opacity-50">ก่อนหน้า</button>
+                                    <span className="px-3 py-1 bg-primary/10 text-primary font-bold rounded">{currentPage} / {totalPages || 1}</span>
+                                    <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages || totalPages === 0} className="px-3 py-1 border rounded hover:bg-gray-50 disabled:opacity-50">ถัดไป</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Modal: Add Staff */}
+                        {showAddModal && (
+                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                                <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in-up">
+                                    <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
+                                        <h3 className="font-bold text-xl text-dark">เพิ่มเจ้าหน้าที่ใหม่</h3>
+                                        <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                    </div>
+                                    <form onSubmit={handleAddStaff} className="p-6 space-y-4">
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">รหัสพนักงาน (ใช้เป็น Username)</label>
+                                            <input required name="empId" type="text" maxLength="7" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">รหัสผ่าน</label>
+                                            <input required name="password" type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ชื่อ-สกุล</label>
+                                            <input required name="name" type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ชื่อเล่น</label>
+                                            <input required name="nickname" type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">บทบาท</label>
+                                            <select name="role" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary bg-white">
+                                                <option value="Admin">Admin</option>
+                                                <option value="SHE">SHE</option>
+                                                <option value="คปอ">คปอ</option>
+                                            </select>
+                                        </div>
+                                        <div className="pt-4 mt-2 border-t border-gray-100">
+                                            <button type="submit" className="w-full bg-dark hover:bg-black text-white font-bold py-3.5 rounded-2xl shadow-md transition-colors">
+                                                บันทึกข้อมูล
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Modal: Edit Staff */}
+                        {showEditModal && selectedStaff && (
+                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                                <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in-up">
+                                    <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
+                                        <h3 className="font-bold text-xl text-dark">แก้ไขข้อมูลเจ้าหน้าที่</h3>
+                                        <button onClick={() => setShowEditModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                    </div>
+                                    <form onSubmit={handleEditStaff} className="p-6 space-y-4">
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-gray-500">รหัสพนักงาน (Username) - <span className="text-xs font-normal">ไม่สามารถแก้ไขได้</span></label>
+                                            <input disabled value={selectedStaff.id} type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl bg-gray-50 text-gray-500 cursor-not-allowed" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">รหัสผ่านใหม่</label>
+                                            <input required name="password" defaultValue={selectedStaff.password} type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ชื่อ-สกุล</label>
+                                            <input required name="name" defaultValue={selectedStaff.name} type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">ชื่อเล่น</label>
+                                            <input required name="nickname" defaultValue={selectedStaff.nickname} type="text" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold mb-1 text-dark">บทบาท</label>
+                                            <select name="role" defaultValue={selectedStaff.role} className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary bg-white">
+                                                <option value="Admin">Admin</option>
+                                                <option value="SHE">SHE</option>
+                                                <option value="คปอ">คปอ</option>
+                                            </select>
+                                        </div>
+                                        <div className="pt-4 mt-2 border-t border-gray-100">
+                                            <button type="submit" className="w-full bg-primary hover:bg-primaryDark text-white font-bold py-3.5 rounded-2xl shadow-md transition-colors">
+                                                บันทึกการแก้ไข
+                                            </button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Modal: View Staff Detail */}
+                        {showViewModal && selectedStaff && (
+                            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                                <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden animate-fade-in-up">
+                                    <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
+                                        <h3 className="font-bold text-xl text-dark">ข้อมูลเจ้าหน้าที่</h3>
+                                        <button onClick={() => setShowViewModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                    </div>
+                                    <div className="p-6 space-y-4">
+                                        <div className="flex justify-center mb-6">
+                                            <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center text-primary text-3xl font-bold">
+                                                {selectedStaff.name.charAt(0)}
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2 text-sm border-b pb-3">
+                                            <span className="text-gray-500 col-span-1 font-medium">รหัสพนักงาน:</span>
+                                            <span className="font-bold text-dark col-span-2">{selectedStaff.id}</span>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2 text-sm border-b pb-3">
+                                            <span className="text-gray-500 col-span-1 font-medium">ชื่อ-สกุล:</span>
+                                            <span className="font-bold text-dark col-span-2">{selectedStaff.name}</span>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2 text-sm border-b pb-3">
+                                            <span className="text-gray-500 col-span-1 font-medium">ชื่อเล่น:</span>
+                                            <span className="font-bold text-dark col-span-2">{selectedStaff.nickname || '-'}</span>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-2 text-sm pb-2">
+                                            <span className="text-gray-500 col-span-1 font-medium">บทบาท:</span>
+                                            <span className="font-bold text-primary col-span-2">{selectedStaff.role}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                    </AdminLayout>
+                );
+            };
+
+            // ================= ROUTER LOGIC =================
+            if(view === 'public') return <PublicView />;
+            if(view === 'login') return <LoginView />;
+            if(view === 'admin_dash') return <DashboardView />;
+            if(view === 'admin_rewards') return <RewardsView />;
+            if(view === 'admin_activities') return <ActivitiesView />;
+            if(view === 'admin_staff') return <StaffView />;
+            
+            return null;
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
