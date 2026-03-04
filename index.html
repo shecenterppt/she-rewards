@@ -69,6 +69,32 @@
         // API Endpoint (URL ของ Google Apps Script)
         const API_URL = "https://script.google.com/macros/s/AKfycbzwOlKhuQ830mAlO_p7JAlDDK1wC-nD9OFJZtIhzhOGSHS1MBQTzgJdTPxX9sC8QltT0A/exec";
 
+        // Default Fallback Image
+        const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1513201099705-a9746e1e201f?w=300&h=300&fit=crop';
+
+        // ฟังก์ชันแปลง Google Drive URL ให้แสดงผลรูปภาพได้จริง (ใช้ lh3 endpoint เสถียรที่สุด)
+        const getValidImageUrl = (url) => {
+            if (!url || typeof url !== 'string' || url.trim() === '') return DEFAULT_IMAGE;
+            
+            let fileId = null;
+            
+            // ดึง ID รูปภาพจากลิงก์ Google Drive
+            if (url.includes('/file/d/')) {
+                const match = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+                if (match && match[1]) fileId = match[1];
+            } else if (url.includes('id=')) {
+                const match = url.match(/id=([a-zA-Z0-9_-]+)/);
+                if (match && match[1]) fileId = match[1];
+            }
+
+            if (fileId) {
+                // ใช้ lh3.googleusercontent.com ซึ่ง Google อนุญาตให้ Embed รูปภาพได้โดยไม่ติด CORS
+                return `https://lh3.googleusercontent.com/d/${fileId}`;
+            }
+            
+            return url;
+        };
+
         // Icons Components
         const Icon = ({ name, size=24, className="" }) => {
             useEffect(() => { lucide.createIcons(); });
@@ -79,10 +105,50 @@
             const [view, setView] = useState('public'); 
             const [user, setUser] = useState(null);
 
-            // เคลียร์ Mock Data ออกทั้งหมด เริ่มต้นด้วยค่าว่าง
             const [activities, setActivities] = useState([]);
             const [rewards, setRewards] = useState([]);
             const [staffList, setStaffList] = useState([]);
+
+            // ================= ระบบเชื่อมต่อ DATABASE =================
+            useEffect(() => {
+                const loadInitialData = async () => {
+                    Swal.fire({ title: 'กำลังโหลดข้อมูล...', text: 'กรุณารอสักครู่', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                    try {
+                        const response = await fetch(API_URL, {
+                            method: 'POST',
+                            body: JSON.stringify({ action: 'getData' })
+                        });
+                        const result = await response.json();
+                        if(result.status === 'success') {
+                            setActivities(result.data.activities || []);
+                            setRewards(result.data.rewards || []);
+                            setStaffList(result.data.staffList || []);
+                            Swal.close();
+                        } else {
+                            Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: result.message, confirmButtonColor: '#FF93A0' });
+                        }
+                    } catch (err) {
+                        Swal.fire({ icon: 'error', title: 'การเชื่อมต่อขัดข้อง', text: 'ไม่สามารถโหลดข้อมูลจาก Google Sheet ได้', confirmButtonColor: '#FF93A0' });
+                    }
+                };
+                loadInitialData();
+            }, []);
+
+            // Helper Functions สำหรับบันทึกข้อมูลและอัปเดต State ให้ตรงกับ Google Sheet ตลอดเวลา
+            const updateActivities = async (newArr) => {
+                setActivities(newArr);
+                try { await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'syncActivities', activities: newArr }) }); } catch(e) { console.error(e); }
+            };
+
+            const updateRewards = async (newArr) => {
+                setRewards(newArr);
+                try { await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'syncRewards', rewards: newArr }) }); } catch(e) { console.error(e); }
+            };
+
+            const updateStaffList = async (newArr) => {
+                setStaffList(newArr);
+                try { await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action: 'syncStaff', staffList: newArr }) }); } catch(e) { console.error(e); }
+            };
 
             // ================= COMPONENTS =================
 
@@ -106,9 +172,10 @@
                     
                     setIsSearching(true);
                     setTimeout(() => {
-                        const results = rewards.filter(r => r.empId === empId).map(r => {
-                            const act = activities.find(a => a.id === r.actId);
-                            return { ...r, actName: act?.name, img: act?.img };
+                        // ป้องกันการจับคู่พลาดด้วย String(...).trim()
+                        const results = rewards.filter(r => String(r.empId).trim() === String(empId).trim()).map(r => {
+                            const act = activities.find(a => String(a.id).trim() === String(r.actId).trim());
+                            return { ...r, actName: act?.name || 'ไม่ระบุกิจกรรม', img: act?.img || '' };
                         });
                         setSearchResult(results);
                         setIsSearching(false);
@@ -153,8 +220,13 @@
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                                 {searchResult.map((item) => (
                                                     <div key={item.id} className="glass-card rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-all flex group">
-                                                        <div className="w-1/3 bg-gray-100 overflow-hidden relative">
-                                                            <img src={item.img} alt={item.rewardName} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"/>
+                                                        <div className="w-1/3 bg-gray-100 overflow-hidden relative flex items-center justify-center">
+                                                            <img 
+                                                                src={getValidImageUrl(item.img)} 
+                                                                onError={(e) => { e.target.onerror = null; e.target.src = DEFAULT_IMAGE; }}
+                                                                alt={item.rewardName} 
+                                                                className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                                                            />
                                                             {item.status === 'RECEIVED' && (
                                                                 <div className="absolute inset-0 bg-secondary/80 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                                                                     <Icon name="check-circle" className="text-white" size={40} />
@@ -163,7 +235,7 @@
                                                         </div>
                                                         <div className="w-2/3 p-5 flex flex-col justify-between">
                                                             <div>
-                                                                <div className="text-sm text-primary font-medium mb-1">{item.actName}</div>
+                                                                <div className={`text-sm font-medium mb-1 ${item.actName === 'ไม่ระบุกิจกรรม' ? 'text-red-400' : 'text-primary'}`}>{item.actName}</div>
                                                                 <div className="text-xl font-bold text-dark mb-2">{item.rewardName}</div>
                                                             </div>
                                                             
@@ -296,7 +368,7 @@
                         <aside className="w-64 bg-white border-r border-gray-200 flex flex-col hidden md:flex">
                             <div className="p-6 border-b border-gray-100 flex items-center gap-3">
                                 <div className="bg-primary text-white p-2 rounded-lg"><Icon name="shield-check" size={20} /></div>
-                                <span className="font-bold text-lg text-dark">SHE Team</span>
+                                <span className="font-bold text-lg text-dark">SHE Admin</span>
                             </div>
                             <nav className="flex-1 p-4 space-y-2">
                                 {[
@@ -356,7 +428,7 @@
                 const activityCount = activities.length;
 
                 const barData = activities.map(act => {
-                    const actRewards = rewards.filter(r => r.actId === act.id);
+                    const actRewards = rewards.filter(r => String(r.actId).trim() === String(act.id).trim());
                     return {
                         name: act.name.length > 15 ? act.name.substring(0, 15) + '...' : act.name,
                         total: actRewards.length,
@@ -440,12 +512,12 @@
                                     </thead>
                                     <tbody className="divide-y divide-gray-100 text-sm">
                                         {recentClaims.map((r, i) => {
-                                            const act = activities.find(a => a.id === r.actId);
+                                            const act = activities.find(a => String(a.id).trim() === String(r.actId).trim());
                                             return (
                                                 <tr key={i} className="hover:bg-gray-50">
                                                     <td className="px-6 py-4 font-medium text-dark">{r.empId}</td>
                                                     <td className="px-6 py-4">{r.empName}</td>
-                                                    <td className="px-6 py-4">{act?.name}</td>
+                                                    <td className="px-6 py-4">{act?.name || 'ไม่ระบุ'}</td>
                                                     <td className="px-6 py-4 text-gray-500">{r.receiveDate}</td>
                                                 </tr>
                                             );
@@ -471,13 +543,12 @@
                 const [proxyEmpId, setProxyEmpId] = useState('');
                 const [representativeName, setRepresentativeName] = useState('');
                 
-                // สำหรับ Upload CSV
                 const fileInputRef = useRef(null);
 
                 const filteredRewards = useMemo(() => {
                     return rewards.filter(r => {
                         const matchSearch = r.empId.includes(searchTerm) || r.empName.includes(searchTerm);
-                        const matchAct = filterAct === 'ALL' || r.actId === filterAct;
+                        const matchAct = filterAct === 'ALL' || String(r.actId).trim() === String(filterAct).trim();
                         return matchSearch && matchAct;
                     });
                 }, [rewards, searchTerm, filterAct]);
@@ -485,53 +556,28 @@
                 const totalPages = Math.ceil(filteredRewards.length / itemsPerPage);
                 const currentData = filteredRewards.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
+                const closeRewardModal = () => {
+                    setSelectedReward(null);
+                    setReceiveType('self');
+                    setProxyEmpId('');
+                    setRepresentativeName('');
+                };
+
                 const handleClaim = async (e) => {
                     e.preventDefault();
                     if(receiveType === 'other' && proxyEmpId.length !== 7) {
-                        return Swal.fire({
-                            icon: 'warning',
-                            title: 'ข้อมูลไม่ถูกต้อง',
-                            text: 'กรุณากรอกรหัสพนักงานผู้รับแทนให้ครบ 7 หลัก',
-                            confirmButtonColor: '#FF93A0'
-                        });
+                        return Swal.fire({ icon: 'warning', title: 'ข้อมูลไม่ถูกต้อง', text: 'กรุณากรอกรหัสพนักงานผู้รับแทนให้ครบ 7 หลัก', confirmButtonColor: '#FF93A0' });
                     }
-                    
+                    Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+
                     const now = new Date().toLocaleString('th-TH');
                     const by = receiveType === 'self' ? 'รับด้วยตัวเอง' : `รับแทน (${proxyEmpId} ${representativeName})`;
 
-                    // แสดง Loading ระหว่างรอส่งข้อมูลไป Sheet
-                    Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
-
-                    try {
-                        const response = await fetch(API_URL, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                            body: JSON.stringify({
-                                action: 'updateRewardStatus',
-                                rewardId: selectedReward.id,
-                                empId: selectedReward.empId,
-                                status: 'RECEIVED',
-                                receiverName: by
-                            })
-                        });
-                        const result = await response.json();
-
-                        if(result.status === 'success') {
-                            setRewards(prev => prev.map(r => 
-                                r.id === selectedReward.id ? { ...r, status: 'RECEIVED', receivedBy: by, receiveDate: now } : r
-                            ));
-                            
-                            Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'บันทึกการรับรางวัลลง Sheet เรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
-                            
-                            setSelectedReward(null);
-                            setProxyEmpId('');
-                            setRepresentativeName('');
-                        } else {
-                            Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: result.message, confirmButtonColor: '#FF93A0' });
-                        }
-                    } catch (err) {
-                        Swal.fire({ icon: 'error', title: 'ข้อผิดพลาด', text: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้: ' + err.message, confirmButtonColor: '#FF93A0' });
-                    }
+                    const updated = rewards.map(r => r.id === selectedReward.id ? { ...r, status: 'RECEIVED', receivedBy: by, receiveDate: now } : r);
+                    await updateRewards(updated);
+                    
+                    Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'บันทึกการรับรางวัลเรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
+                    closeRewardModal();
                 };
 
                 const handleReset = (id) => {
@@ -544,17 +590,16 @@
                         cancelButtonColor: '#cbd5e1',
                         confirmButtonText: 'ยืนยัน',
                         cancelButtonText: 'ยกเลิก'
-                    }).then((result) => {
+                    }).then(async (result) => {
                         if (result.isConfirmed) {
-                            setRewards(prev => prev.map(r => 
-                                r.id === id ? { ...r, status: 'PENDING', receivedBy: '-', receiveDate: '-' } : r
-                            ));
+                            Swal.fire({ title: 'กำลังซิงค์ข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                            const updated = rewards.map(r => r.id === id ? { ...r, status: 'PENDING', receivedBy: '-', receiveDate: '-' } : r);
+                            await updateRewards(updated);
                             Swal.fire({ icon: 'success', title: 'รีเซตสำเร็จ', showConfirmButton: false, timer: 1500 });
                         }
                     });
                 };
 
-                // ฟังก์ชันสำหรับลบรายชื่อรายการเดียว
                 const handleDeleteReward = (id) => {
                     Swal.fire({
                         title: 'ยืนยันการลบ',
@@ -565,15 +610,16 @@
                         cancelButtonColor: '#cbd5e1',
                         confirmButtonText: 'ลบข้อมูล',
                         cancelButtonText: 'ยกเลิก'
-                    }).then((result) => {
+                    }).then(async (result) => {
                         if (result.isConfirmed) {
-                            setRewards(prev => prev.filter(r => r.id !== id));
+                            Swal.fire({ title: 'กำลังซิงค์ข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                            const updated = rewards.filter(r => r.id !== id);
+                            await updateRewards(updated);
                             Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
                         }
                     });
                 };
 
-                // ฟังก์ชันสำหรับ Admin ลบรายชื่อทั้งหมด (ตาม Filter)
                 const handleBulkDelete = () => {
                     const isAll = filterAct === 'ALL';
                     const targetName = isAll ? 'ข้อมูลการรับรางวัลทั้งหมด' : `รายชื่อของกิจกรรมนี้`;
@@ -587,13 +633,11 @@
                         cancelButtonColor: '#cbd5e1',
                         confirmButtonText: 'ลบข้อมูล',
                         cancelButtonText: 'ยกเลิก'
-                    }).then((result) => {
+                    }).then(async (result) => {
                         if (result.isConfirmed) {
-                            if (isAll) {
-                                setRewards([]);
-                            } else {
-                                setRewards(prev => prev.filter(r => r.actId !== filterAct));
-                            }
+                            Swal.fire({ title: 'กำลังซิงค์ข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                            const updated = isAll ? [] : rewards.filter(r => String(r.actId).trim() !== String(filterAct).trim());
+                            await updateRewards(updated);
                             Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
                             setCurrentPage(1);
                         }
@@ -619,28 +663,31 @@
                     if(!file) return;
                     
                     const reader = new FileReader();
-                    reader.onload = (event) => {
+                    reader.onload = async (event) => {
                         try {
                             const text = event.target.result;
                             const rows = text.split('\n').slice(1);
                             
                             const newRewardsData = rows.filter(r => r.trim()).map((row, index) => {
-                                const cols = row.split(',');
+                                // .replace(/\r$/, '') ช่วยลบตัวอักษร enter ที่แฝงมาจาก excel/csv
+                                const cols = row.split(',').map(c => c.replace(/\r$/, '').trim());
                                 return {
                                     id: `R${Date.now().toString().slice(-6)}${index}`, // สุ่ม ID
-                                    empId: cols[0]?.trim() || '-',
-                                    empName: cols[1]?.trim() || '-',
-                                    actId: cols[2]?.trim() || '-',
-                                    rewardName: cols[3]?.trim() || '-',
-                                    status: cols[4]?.trim() === 'RECEIVED' ? 'RECEIVED' : 'PENDING',
-                                    receivedBy: cols[5]?.trim() || '-',
-                                    receiveDate: cols[6]?.trim() || '-'
+                                    empId: cols[0] || '-',
+                                    empName: cols[1] || '-',
+                                    actId: cols[2] || '-',
+                                    rewardName: cols[3] || '-',
+                                    status: cols[4] === 'RECEIVED' ? 'RECEIVED' : 'PENDING',
+                                    receivedBy: cols[5] || '-',
+                                    receiveDate: cols[6] || '-'
                                 };
                             });
 
                             if(newRewardsData.length > 0) {
-                                setRewards([...rewards, ...newRewardsData]);
-                                Swal.fire({ icon: 'success', title: 'นำเข้าสำเร็จ', text: `นำเข้ารายชื่อผู้มีสิทธิ์รับรางวัล ${newRewardsData.length} รายการเรียบร้อยแล้ว`, confirmButtonColor: '#FF93A0' });
+                                Swal.fire({ title: 'กำลังซิงค์ข้อมูลกับ Sheet...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                                const updated = [...rewards, ...newRewardsData];
+                                await updateRewards(updated);
+                                Swal.fire({ icon: 'success', title: 'นำเข้าสำเร็จ', text: `นำเข้ารายชื่อ ${newRewardsData.length} รายการเรียบร้อยแล้ว`, confirmButtonColor: '#FF93A0' });
                                 setCurrentPage(1);
                             }
                         } catch(err) {
@@ -714,7 +761,7 @@
                                     </thead>
                                     <tbody className="divide-y divide-gray-100">
                                         {currentData.map((r) => {
-                                            const act = activities.find(a => a.id === r.actId);
+                                            const act = activities.find(a => String(a.id).trim() === String(r.actId).trim());
                                             return (
                                                 <tr key={r.id} className="hover:bg-gray-50">
                                                     <td className="px-4 py-3 text-gray-500">{r.id}</td>
@@ -723,7 +770,7 @@
                                                         <div className="text-gray-500 text-xs">{r.empName}</div>
                                                     </td>
                                                     <td className="px-4 py-3">
-                                                        <div className="font-medium text-primary">{act?.name}</div>
+                                                        <div className={`font-medium ${act?.name ? 'text-primary' : 'text-red-400'}`}>{act?.name || 'ไม่พบข้อมูลกิจกรรม'}</div>
                                                         <div className="text-gray-500 text-xs">{r.rewardName}</div>
                                                     </td>
                                                     <td className="px-4 py-3">
@@ -776,7 +823,7 @@
                                 <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in-up">
                                     <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
                                         <h3 className="font-bold text-xl text-dark">บันทึกการรับรางวัล</h3>
-                                        <button onClick={() => setSelectedReward(null)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                        <button onClick={closeRewardModal} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
                                     </div>
                                     <form onSubmit={handleClaim} className="p-6 space-y-5">
                                         <div className="bg-primary/5 p-4 rounded-xl border border-primary/10 text-gray-700">
@@ -828,8 +875,15 @@
                 const [selectedActivity, setSelectedActivity] = useState(null);
                 const [imageBase64, setImageBase64] = useState('');
 
-                // Check Role
                 const canManage = user?.role === 'Admin' || user?.role === 'SHE';
+
+                const resetFormState = () => {
+                    setShowAddModal(false);
+                    setShowEditModal(false);
+                    setShowViewModal(false);
+                    setSelectedActivity(null);
+                    setImageBase64('');
+                };
 
                 const handleFileChange = (e) => {
                     const file = e.target.files[0];
@@ -842,52 +896,63 @@
 
                 const handleAddActivity = async (e) => {
                     e.preventDefault();
+                    Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+
+                    let finalImgUrl = '';
+                    if (imageBase64) {
+                        try {
+                            const mimeType = imageBase64.split(';')[0].split(':')[1];
+                            const base64Str = imageBase64.split(',')[1];
+                            const res = await fetch(API_URL, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify({ action: 'uploadImage', folderName: `${e.target.startDate.value} - ${e.target.name.value}`, imageFile: { base64: base64Str, mimeType, filename: 'reward_image' } })
+                            });
+                            const result = await res.json();
+                            if (result.status === 'success' && result.url) finalImgUrl = result.url;
+                        } catch(err) {
+                            console.error('Upload Error:', err);
+                        }
+                    }
+
                     const newAct = {
-                        id: `A${activities.length + 1}`,
+                        id: `A${Date.now()}`,
                         name: e.target.name.value,
                         rewardName: e.target.rewardName.value,
                         quantity: e.target.quantity.value,
                         startDate: e.target.startDate.value,
                         endDate: e.target.endDate.value,
                         manager: e.target.manager.value,
-                        img: imageBase64 || 'https://images.unsplash.com/photo-1513201099705-a9746e1e201f?w=300&h=300&fit=crop'
+                        img: finalImgUrl
                     };
 
+                    const newArr = [...activities, newAct];
+                    await updateActivities(newArr);
+                    resetFormState();
+                    Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'เพิ่มกิจกรรมใหม่เรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
+                };
+
+                const handleEditActivity = async (e) => {
+                    e.preventDefault();
                     Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
 
-                    // เตรียมข้อมูลรูปภาพ
-                    let imgData = null;
-                    if(imageBase64) {
+                    let finalImgUrl = selectedActivity.img;
+                    if (imageBase64) {
                         try {
                             const mimeType = imageBase64.split(';')[0].split(':')[1];
                             const base64Str = imageBase64.split(',')[1];
-                            imgData = { base64: base64Str, mimeType: mimeType, filename: 'reward_image' };
-                        } catch(err) {}
-                    }
-
-                    try {
-                        const response = await fetch(API_URL, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                            body: JSON.stringify({ action: 'addActivity', activityData: newAct, imageFile: imgData })
-                        });
-                        const result = await response.json();
-
-                        if(result.status === 'success') {
-                            setActivities([...activities, newAct]);
-                            setShowAddModal(false);
-                            setImageBase64('');
-                            Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'เพิ่มกิจกรรมใหม่และบันทึกลง Sheet แล้ว', timer: 1500, showConfirmButton: false });
-                        } else {
-                            Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: result.message, confirmButtonColor: '#FF93A0' });
+                            const res = await fetch(API_URL, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                                body: JSON.stringify({ action: 'uploadImage', folderName: `${e.target.startDate.value} - ${e.target.name.value}`, imageFile: { base64: base64Str, mimeType, filename: 'reward_image' } })
+                            });
+                            const result = await res.json();
+                            if (result.status === 'success' && result.url) finalImgUrl = result.url;
+                        } catch(err) {
+                            console.error('Upload Error:', err);
                         }
-                    } catch (err) {
-                        Swal.fire({ icon: 'error', title: 'ข้อผิดพลาด', text: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้: ' + err.message, confirmButtonColor: '#FF93A0' });
                     }
-                };
 
-                const handleEditActivity = (e) => {
-                    e.preventDefault();
                     const updatedAct = {
                         ...selectedActivity,
                         name: e.target.name.value,
@@ -896,12 +961,12 @@
                         startDate: e.target.startDate.value,
                         endDate: e.target.endDate.value,
                         manager: e.target.manager.value,
-                        img: imageBase64 || selectedActivity.img
+                        img: finalImgUrl
                     };
-                    setActivities(activities.map(a => a.id === selectedActivity.id ? updatedAct : a));
-                    setShowEditModal(false);
-                    setImageBase64('');
-                    setSelectedActivity(null);
+
+                    const newArr = activities.map(a => a.id === selectedActivity.id ? updatedAct : a);
+                    await updateActivities(newArr);
+                    resetFormState();
                     Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'แก้ไขข้อมูลกิจกรรมเรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
                 };
 
@@ -915,9 +980,11 @@
                         cancelButtonColor: '#cbd5e1',
                         confirmButtonText: 'ลบข้อมูล',
                         cancelButtonText: 'ยกเลิก'
-                    }).then((result) => {
+                    }).then(async (result) => {
                         if (result.isConfirmed) {
-                            setActivities(activities.filter(a => a.id !== id));
+                            Swal.fire({ title: 'กำลังซิงค์ข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                            const newArr = activities.filter(a => a.id !== id);
+                            await updateActivities(newArr);
                             Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
                         }
                     });
@@ -929,7 +996,7 @@
                             <div className="flex justify-between items-center mb-6">
                                 <h3 className="text-lg font-bold">แคมเปญกิจกรรมทั้งหมด</h3>
                                 {canManage && (
-                                    <button onClick={() => setShowAddModal(true)} className="bg-primary hover:bg-primaryDark text-white px-4 py-2 rounded-xl font-medium flex items-center gap-2 text-sm shadow-sm transition-colors">
+                                    <button onClick={() => { resetFormState(); setShowAddModal(true); }} className="bg-primary hover:bg-primaryDark text-white px-4 py-2 rounded-xl font-medium flex items-center gap-2 text-sm shadow-sm transition-colors">
                                         <Icon name="plus" size={18} /> เพิ่มกิจกรรมใหม่
                                     </button>
                                 )}
@@ -937,7 +1004,7 @@
 
                             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                                 {activities.map(act => {
-                                    const actRewards = rewards.filter(r => r.actId === act.id);
+                                    const actRewards = rewards.filter(r => String(r.actId).trim() === String(act.id).trim());
                                     const claimed = actRewards.filter(r => r.status === 'RECEIVED').length;
                                     const total = act.quantity || actRewards.length;
                                     const percent = total > 0 ? Math.round((claimed/total)*100) : 0;
@@ -945,7 +1012,12 @@
                                     return (
                                         <div key={act.id} className="border border-gray-100 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col bg-white">
                                             <div className="h-40 bg-gray-200 relative group">
-                                                <img src={act.img} className="w-full h-full object-cover" alt={act.name}/>
+                                                <img 
+                                                    src={getValidImageUrl(act.img)} 
+                                                    onError={(e) => { e.target.onerror = null; e.target.src = DEFAULT_IMAGE; }}
+                                                    className="w-full h-full object-cover" 
+                                                    alt={act.name}
+                                                />
                                                 <div className="absolute top-2 right-2 bg-white/90 backdrop-blur px-2.5 py-1 rounded-md text-xs font-bold text-dark shadow-sm">{act.startDate}</div>
                                             </div>
                                             <div className="p-5 flex-1 flex flex-col">
@@ -962,13 +1034,12 @@
                                                     </div>
                                                 </div>
 
-                                                {/* Action Buttons for Admin & SHE */}
                                                 {canManage && (
                                                     <div className="flex justify-end gap-2 mt-5 pt-4 border-t border-gray-100">
-                                                        <button onClick={() => { setSelectedActivity(act); setShowViewModal(true); }} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors" title="ดูรายละเอียด">
+                                                        <button onClick={() => { resetFormState(); setSelectedActivity(act); setShowViewModal(true); }} className="text-blue-500 hover:bg-blue-50 p-1.5 rounded-lg transition-colors" title="ดูรายละเอียด">
                                                             <Icon name="eye" size={18}/>
                                                         </button>
-                                                        <button onClick={() => { setSelectedActivity(act); setShowEditModal(true); }} className="text-amber-500 hover:bg-amber-50 p-1.5 rounded-lg transition-colors" title="แก้ไข">
+                                                        <button onClick={() => { resetFormState(); setSelectedActivity(act); setShowEditModal(true); }} className="text-amber-500 hover:bg-amber-50 p-1.5 rounded-lg transition-colors" title="แก้ไข">
                                                             <Icon name="edit" size={18}/>
                                                         </button>
                                                         <button onClick={() => handleDeleteActivity(act.id)} className="text-red-500 hover:bg-red-50 p-1.5 rounded-lg transition-colors" title="ลบกิจกรรม">
@@ -989,7 +1060,7 @@
                                 <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-fade-in-up">
                                     <div className="bg-white p-5 border-b border-gray-100 flex justify-between items-center">
                                         <h3 className="font-bold text-xl text-dark">เพิ่มกิจกรรมใหม่</h3>
-                                        <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                        <button onClick={resetFormState} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
                                     </div>
                                     <form onSubmit={handleAddActivity} className="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1">
                                         <div>
@@ -1038,7 +1109,7 @@
                                 <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-fade-in-up">
                                     <div className="bg-white p-5 border-b border-gray-100 flex justify-between items-center">
                                         <h3 className="font-bold text-xl text-dark">แก้ไขกิจกรรม</h3>
-                                        <button onClick={() => {setShowEditModal(false); setSelectedActivity(null); setImageBase64('');}} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                        <button onClick={resetFormState} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
                                     </div>
                                     <form onSubmit={handleEditActivity} className="p-6 space-y-4 overflow-y-auto custom-scrollbar flex-1">
                                         <div>
@@ -1086,8 +1157,13 @@
                             <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
                                 <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden animate-fade-in-up">
                                     <div className="h-40 bg-gray-100 relative">
-                                        <img src={selectedActivity.img} className="w-full h-full object-cover" alt={selectedActivity.name} />
-                                        <button onClick={() => {setShowViewModal(false); setSelectedActivity(null);}} className="absolute top-4 right-4 bg-black/50 text-white rounded-full p-1.5 hover:bg-black/70 transition-colors">
+                                        <img 
+                                            src={getValidImageUrl(selectedActivity.img)} 
+                                            onError={(e) => { e.target.onerror = null; e.target.src = DEFAULT_IMAGE; }}
+                                            className="w-full h-full object-cover" 
+                                            alt={selectedActivity.name} 
+                                        />
+                                        <button onClick={resetFormState} className="absolute top-4 right-4 bg-black/50 text-white rounded-full p-1.5 hover:bg-black/70 transition-colors">
                                             <Icon name="x" size={18}/>
                                         </button>
                                     </div>
@@ -1143,6 +1219,13 @@
                 const totalPages = Math.ceil(sortedStaff.length / itemsPerPage);
                 const currentData = sortedStaff.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
+                const closeStaffModal = () => {
+                    setShowAddModal(false);
+                    setShowEditModal(false);
+                    setShowViewModal(false);
+                    setSelectedStaff(null);
+                };
+
                 const handleAddStaff = async (e) => {
                     e.preventDefault();
                     const newStaff = {
@@ -1160,39 +1243,28 @@
                     }
 
                     Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                    const newArr = [...staffList, newStaff];
+                    await updateStaffList(newArr);
 
-                    try {
-                        const response = await fetch(API_URL, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                            body: JSON.stringify({ action: 'addStaff', staffData: newStaff })
-                        });
-                        const result = await response.json();
-
-                        if(result.status === 'success') {
-                            setStaffList([...staffList, newStaff]);
-                            setShowAddModal(false);
-                            setCurrentPage(1);
-                            Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'เพิ่มเจ้าหน้าที่และบันทึกลง Sheet เรียบร้อย', timer: 1500, showConfirmButton: false });
-                        } else {
-                            Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: result.message, confirmButtonColor: '#FF93A0' });
-                        }
-                    } catch (err) {
-                        Swal.fire({ icon: 'error', title: 'ข้อผิดพลาด', text: 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้: ' + err.message, confirmButtonColor: '#FF93A0' });
-                    }
+                    closeStaffModal();
+                    setCurrentPage(1);
+                    Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'เพิ่มเจ้าหน้าที่และบันทึกลง Sheet เรียบร้อย', timer: 1500, showConfirmButton: false });
                 };
 
-                const handleEditStaff = (e) => {
+                const handleEditStaff = async (e) => {
                     e.preventDefault();
-                    setStaffList(staffList.map(s => s.id === selectedStaff.id ? {
+                    Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                    
+                    const newArr = staffList.map(s => s.id === selectedStaff.id ? {
                         ...s,
                         password: e.target.password.value,
                         name: e.target.name.value,
                         nickname: e.target.nickname.value,
                         role: e.target.role.value
-                    } : s));
-                    setShowEditModal(false);
-                    setSelectedStaff(null);
+                    } : s);
+
+                    await updateStaffList(newArr);
+                    closeStaffModal();
                     Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'แก้ไขข้อมูลเรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
                 };
 
@@ -1208,9 +1280,11 @@
                         cancelButtonColor: '#cbd5e1',
                         confirmButtonText: 'ลบข้อมูล',
                         cancelButtonText: 'ยกเลิก'
-                    }).then((result) => {
+                    }).then(async (result) => {
                         if (result.isConfirmed) {
-                            setStaffList(staffList.filter(s => s.id !== id));
+                            Swal.fire({ title: 'กำลังซิงค์ข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
+                            const newArr = staffList.filter(s => s.id !== id);
+                            await updateStaffList(newArr);
                             Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
                         }
                     });
@@ -1235,29 +1309,31 @@
                     if(!file) return;
                     
                     const reader = new FileReader();
-                    reader.onload = (event) => {
+                    reader.onload = async (event) => {
                         try {
                             const text = event.target.result;
                             const rows = text.split('\n').slice(1);
                             
                             const newStaffData = rows.filter(r => r.trim()).map((row, index) => {
-                                const cols = row.split(',');
+                                const cols = row.split(',').map(c => c.replace(/\r$/, '').trim());
                                 return {
-                                    id: cols[0]?.trim() || `NEW${Date.now()}${index}`,
-                                    username: cols[0]?.trim() || `NEW${Date.now()}${index}`,
-                                    password: cols[1]?.trim() || '123456',
-                                    name: cols[2]?.trim() || '-',
-                                    nickname: cols[3]?.trim() || '-',
-                                    role: cols[4]?.trim() || 'SHE',
+                                    id: cols[0] || `NEW${Date.now()}${index}`,
+                                    username: cols[0] || `NEW${Date.now()}${index}`,
+                                    password: cols[1] || '123456',
+                                    name: cols[2] || '-',
+                                    nickname: cols[3] || '-',
+                                    role: cols[4] || 'SHE',
                                     timestamp: Date.now() + index 
                                 };
                             });
 
                             if(newStaffData.length > 0) {
+                                Swal.fire({ title: 'กำลังซิงค์ข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
                                 const existingIds = new Set(staffList.map(s => s.id));
                                 const filteredNewStaff = newStaffData.filter(s => !existingIds.has(s.id));
                                 
-                                setStaffList([...staffList, ...filteredNewStaff]);
+                                const newArr = [...staffList, ...filteredNewStaff];
+                                await updateStaffList(newArr);
                                 Swal.fire({ icon: 'success', title: 'นำเข้าสำเร็จ', text: `นำเข้าข้อมูล ${filteredNewStaff.length} รายการเรียบร้อยแล้ว`, confirmButtonColor: '#FF93A0' });
                                 setCurrentPage(1);
                             }
@@ -1288,7 +1364,7 @@
                                     <button onClick={handleExportCSV} className="border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors">
                                         <Icon name="download" size={18} /> Export CSV
                                     </button>
-                                    <button onClick={() => setShowAddModal(true)} className="bg-dark hover:bg-black text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors">
+                                    <button onClick={() => { closeStaffModal(); setShowAddModal(true); }} className="bg-dark hover:bg-black text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2 text-sm transition-colors">
                                         <Icon name="user-plus" size={18} /> เพิ่มผู้ใช้
                                     </button>
                                 </div>
@@ -1319,10 +1395,10 @@
                                                     </span>
                                                 </td>
                                                 <td className="px-6 py-4 text-center space-x-1">
-                                                    <button onClick={() => {setSelectedStaff(s); setShowViewModal(true);}} className="text-gray-400 hover:text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors" title="ดูข้อมูล">
+                                                    <button onClick={() => {closeStaffModal(); setSelectedStaff(s); setShowViewModal(true);}} className="text-gray-400 hover:text-blue-500 hover:bg-blue-50 p-2 rounded-lg transition-colors" title="ดูข้อมูล">
                                                         <Icon name="eye" size={16}/>
                                                     </button>
-                                                    <button onClick={() => {setSelectedStaff(s); setShowEditModal(true);}} className="text-gray-400 hover:text-amber-500 hover:bg-amber-50 p-2 rounded-lg transition-colors" title="แก้ไข">
+                                                    <button onClick={() => {closeStaffModal(); setSelectedStaff(s); setShowEditModal(true);}} className="text-gray-400 hover:text-amber-500 hover:bg-amber-50 p-2 rounded-lg transition-colors" title="แก้ไข">
                                                         <Icon name="edit" size={16}/>
                                                     </button>
                                                     <button onClick={() => handleDelete(s.id)} className="text-gray-400 hover:text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors" title="ลบผู้ใช้งาน">
@@ -1352,7 +1428,7 @@
                                 <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in-up">
                                     <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
                                         <h3 className="font-bold text-xl text-dark">เพิ่มเจ้าหน้าที่ใหม่</h3>
-                                        <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                        <button onClick={closeStaffModal} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
                                     </div>
                                     <form onSubmit={handleAddStaff} className="p-6 space-y-4">
                                         <div>
@@ -1395,7 +1471,7 @@
                                 <div className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-fade-in-up">
                                     <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
                                         <h3 className="font-bold text-xl text-dark">แก้ไขข้อมูลเจ้าหน้าที่</h3>
-                                        <button onClick={() => setShowEditModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                        <button onClick={closeStaffModal} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
                                     </div>
                                     <form onSubmit={handleEditStaff} className="p-6 space-y-4">
                                         <div>
@@ -1438,7 +1514,7 @@
                                 <div className="bg-white rounded-3xl w-full max-w-sm shadow-2xl overflow-hidden animate-fade-in-up">
                                     <div className="bg-white p-5 flex justify-between items-center border-b border-gray-100">
                                         <h3 className="font-bold text-xl text-dark">ข้อมูลเจ้าหน้าที่</h3>
-                                        <button onClick={() => setShowViewModal(false)} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
+                                        <button onClick={closeStaffModal} className="text-gray-400 hover:text-red-500"><Icon name="x" size={20}/></button>
                                     </div>
                                     <div className="p-6 space-y-4">
                                         <div className="flex justify-center mb-6">
