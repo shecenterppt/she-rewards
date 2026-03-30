@@ -368,18 +368,18 @@
                         <aside className="w-64 bg-white border-r border-gray-200 flex flex-col hidden md:flex">
                             <div className="p-6 border-b border-gray-100 flex items-center gap-3">
                                 <div className="bg-primary text-white p-2 rounded-lg"><Icon name="shield-check" size={20} /></div>
-                                <span className="font-bold text-lg text-dark">SHE Admin</span>
-                            </div>
-                            <nav className="flex-1 p-4 space-y-2">
-                                {[
-                                    { id: 'admin_dash', icon: 'layout-dashboard', label: 'Dashboard' },
-                                    { id: 'admin_rewards', icon: 'gift', label: 'รับรางวัล' },
-                                    { id: 'admin_activities', icon: 'calendar-plus', label: 'จัดการกิจกรรม' },
-                                    { id: 'admin_staff', icon: 'users', label: 'เจ้าหน้าที่ระบบ' }
-                                ].map(item => (
-                                    <button 
-                                        key={item.id}
-                                        onClick={() => setView(item.id)}
+                            <span className="font-bold text-lg text-dark">SHE Admin</span>
+                        </div>
+                        <nav className="flex-1 p-4 space-y-2">
+                            {[
+                                { id: 'admin_dash', icon: 'layout-dashboard', label: 'Dashboard' },
+                                { id: 'admin_rewards', icon: 'gift', label: 'รับรางวัล' },
+                                { id: 'admin_activities', icon: 'calendar-plus', label: 'จัดการกิจกรรม' },
+                                { id: 'admin_staff', icon: 'users', label: 'เจ้าหน้าที่ระบบ', adminOnly: true }
+                            ].filter(item => !item.adminOnly || user?.role === 'Admin').map(item => (
+                                <button 
+                                    key={item.id}
+                                    onClick={() => setView(item.id)}
                                         className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${view === item.id ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-50 hover:text-primary'}`}
                                     >
                                         <Icon name={item.icon} size={20} />
@@ -543,6 +543,12 @@
                 const [proxyEmpId, setProxyEmpId] = useState('');
                 const [representativeName, setRepresentativeName] = useState('');
                 
+                // เพิ่ม State สำหรับจัดการวันที่รับของ (ค่าเริ่มต้นเป็นวันปัจจุบัน YYYY-MM-DD)
+                const [receiveDateInput, setReceiveDateInput] = useState(() => {
+                    const d = new Date();
+                    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                });
+                
                 const fileInputRef = useRef(null);
 
                 const filteredRewards = useMemo(() => {
@@ -561,6 +567,10 @@
                     setReceiveType('self');
                     setProxyEmpId('');
                     setRepresentativeName('');
+                    
+                    // รีเซตวันที่กลับเป็นวันปัจจุบันเมื่อปิด Modal
+                    const d = new Date();
+                    setReceiveDateInput(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
                 };
 
                 const handleClaim = async (e) => {
@@ -570,10 +580,15 @@
                     }
                     Swal.fire({ title: 'กำลังบันทึกข้อมูล...', allowOutsideClick: false, didOpen: () => { Swal.showLoading() } });
 
-                    const now = new Date().toLocaleString('th-TH');
+                    // นำวันที่จาก Input มาจัด Format ใหม่ให้เป็นแบบไทยพร้อมเวลาปัจจุบัน
+                    const [y, m, d] = receiveDateInput.split('-');
+                    const thaiYear = parseInt(y) + 543;
+                    const timeStr = new Date().toLocaleTimeString('th-TH');
+                    const formattedDate = `${parseInt(d)}/${parseInt(m)}/${thaiYear} ${timeStr}`;
+
                     const by = receiveType === 'self' ? 'รับด้วยตัวเอง' : `รับแทน (${proxyEmpId} ${representativeName})`;
 
-                    const updated = rewards.map(r => r.id === selectedReward.id ? { ...r, status: 'RECEIVED', receivedBy: by, receiveDate: now } : r);
+                    const updated = rewards.map(r => r.id === selectedReward.id ? { ...r, status: 'RECEIVED', receivedBy: by, receiveDate: formattedDate } : r);
                     await updateRewards(updated);
                     
                     Swal.fire({ icon: 'success', title: 'สำเร็จ', text: 'บันทึกการรับรางวัลเรียบร้อยแล้ว', timer: 1500, showConfirmButton: false });
@@ -855,6 +870,18 @@
                                                 </div>
                                             </div>
                                         )}
+
+                                        {/* ฟิลด์สำหรับเลือกวันที่รับของ */}
+                                        <div className="animate-fade-in-up">
+                                            <label className="block text-sm font-bold text-dark mb-1">วันที่รับของ</label>
+                                            <input 
+                                                required 
+                                                type="date" 
+                                                value={receiveDateInput}
+                                                onChange={e => setReceiveDateInput(e.target.value)}
+                                                className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary text-sm text-gray-700 bg-white" 
+                                            />
+                                        </div>
 
                                         <button type="submit" className="w-full bg-secondary hover:bg-emerald-600 text-white font-bold py-3.5 rounded-xl mt-2 shadow-lg transition-colors">
                                             ยืนยันการรับของ
@@ -1452,7 +1479,7 @@
                                             <select name="role" className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary bg-white">
                                                 <option value="Admin">Admin</option>
                                                 <option value="SHE">SHE</option>
-                                                <option value="คปอ">คปอ</option>
+                                                <option value="คปอ/เจ้าหน้าที่">คปอ/เจ้าหน้าที่</option>
                                             </select>
                                         </div>
                                         <div className="pt-4 mt-2 border-t border-gray-100">
@@ -1495,7 +1522,7 @@
                                             <select name="role" defaultValue={selectedStaff.role} className="w-full px-4 py-3 border border-gray-200 rounded-xl outline-none focus:border-primary bg-white">
                                                 <option value="Admin">Admin</option>
                                                 <option value="SHE">SHE</option>
-                                                <option value="คปอ">คปอ</option>
+                                                <option value="คปอ/เจ้าหน้าที่">คปอ/เจ้าหน้าที่</option>
                                             </select>
                                         </div>
                                         <div className="pt-4 mt-2 border-t border-gray-100">
@@ -1553,7 +1580,7 @@
             if(view === 'admin_dash') return <DashboardView />;
             if(view === 'admin_rewards') return <RewardsView />;
             if(view === 'admin_activities') return <ActivitiesView />;
-            if(view === 'admin_staff') return <StaffView />;
+            if(view === 'admin_staff') return user?.role === 'Admin' ? <StaffView /> : <DashboardView />;
             
             return null;
         }
