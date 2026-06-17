@@ -33,6 +33,15 @@
     
     <!-- Babel for JSX -->
     <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- กำหนดค่า Babel ให้ใช้ Classic Runtime เพื่อป้องกันปัญหา react/jsx-runtime และ import module -->
+    <script>
+        Babel.registerPreset('react-classic', {
+            presets: [
+                [Babel.availablePresets['react'], { runtime: 'classic' }]
+            ]
+        });
+    </script>
 
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -62,7 +71,8 @@
 <body>
     <div id="root"></div>
 
-    <script type="text/babel">
+    <!-- เรียกใช้ Preset ที่เราสร้างไว้เพื่อบังคับใช้ React.createElement แทน -->
+    <script type="text/babel" data-presets="react-classic">
         const { useState, useEffect, useMemo, useRef } = React;
         const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell, ResponsiveContainer } = window.Recharts;
 
@@ -368,18 +378,18 @@
                         <aside className="w-64 bg-white border-r border-gray-200 flex flex-col hidden md:flex">
                             <div className="p-6 border-b border-gray-100 flex items-center gap-3">
                                 <div className="bg-primary text-white p-2 rounded-lg"><Icon name="shield-check" size={20} /></div>
-                            <span className="font-bold text-lg text-dark">SHE Admin</span>
-                        </div>
-                        <nav className="flex-1 p-4 space-y-2">
-                            {[
-                                { id: 'admin_dash', icon: 'layout-dashboard', label: 'Dashboard' },
-                                { id: 'admin_rewards', icon: 'gift', label: 'รับรางวัล' },
-                                { id: 'admin_activities', icon: 'calendar-plus', label: 'จัดการกิจกรรม' },
-                                { id: 'admin_staff', icon: 'users', label: 'เจ้าหน้าที่ระบบ', adminOnly: true }
-                            ].filter(item => !item.adminOnly || user?.role === 'Admin').map(item => (
-                                <button 
-                                    key={item.id}
-                                    onClick={() => setView(item.id)}
+                                <span className="font-bold text-lg text-dark">SHE Admin</span>
+                            </div>
+                            <nav className="flex-1 p-4 space-y-2">
+                                {[
+                                    { id: 'admin_dash', icon: 'layout-dashboard', label: 'Dashboard' },
+                                    { id: 'admin_rewards', icon: 'gift', label: 'รับรางวัล' },
+                                    { id: 'admin_activities', icon: 'calendar-plus', label: 'จัดการกิจกรรม' },
+                                    { id: 'admin_staff', icon: 'users', label: 'เจ้าหน้าที่ระบบ', adminOnly: true }
+                                ].filter(item => !item.adminOnly || user?.role === 'Admin').map(item => (
+                                    <button 
+                                        key={item.id}
+                                        onClick={() => setView(item.id)}
                                         className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${view === item.id ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-50 hover:text-primary'}`}
                                     >
                                         <Icon name={item.icon} size={20} />
